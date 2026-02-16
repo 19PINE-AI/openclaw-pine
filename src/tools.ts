@@ -11,27 +11,36 @@ import { Type } from '@sinclair/typebox';
 import { PineAI } from 'pine-assistant';
 import type { PineGateway } from './gateway.js';
 
+/** Helper: wrap a plain value as an MCP-style tool result. */
+function textResult(data: unknown, isError = false) {
+  const text = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+  return { content: [{ type: 'text' as const, text }], isError };
+}
+
+function errorResult(message: string) {
+  return textResult(message, true);
+}
+
 export function registerTools(api: any, gateway: PineGateway): void {
   // pine_create_session
   api.registerTool({
     name: 'pine_create_session',
     description: 'Create a new Pine Assistant session to start a customer service task.',
     parameters: Type.Object({}),
-    execute: async () => {
+    async execute() {
       const client = gateway.getClient();
-      if (!client) return { error: 'Pine Assistant not connected' };
+      if (!client) return errorResult('Pine Assistant not connected');
       try {
         const session = await client.sessions.create();
-        // Join via gateway so events are routed to the agent
         await gateway.joinSession(session.id);
-        return {
+        return textResult({
           session_id: session.id,
           state: session.state,
-          message: `Session created. Send a message describing what you need help with.`,
+          message: 'Session created. Send a message describing what you need help with.',
           web_url: PineAI.sessionUrl(session.id),
-        };
+        });
       } catch (err) {
-        return { error: `Failed to create session: ${(err as Error).message}` };
+        return errorResult(`Failed to create session: ${(err as Error).message}`);
       }
     },
   });
@@ -43,17 +52,17 @@ export function registerTools(api: any, gateway: PineGateway): void {
     parameters: Type.Object({
       session_id: Type.String({ description: 'The Pine Assistant session ID' }),
     }),
-    execute: async (args: { session_id: string }) => {
+    async execute(_toolCallId: string, params: { session_id: string }) {
       const client = gateway.getClient();
-      if (!client) return { error: 'Pine Assistant not connected' };
+      if (!client) return errorResult('Pine Assistant not connected');
       try {
-        const result = await client.sessions.startTask(args.session_id);
-        return { success: true, message: result.message || 'Task started' };
+        const result = await client.sessions.startTask(params.session_id);
+        return textResult({ success: true, message: result.message || 'Task started' });
       } catch (err) {
-        return {
-          error: `Failed to start task: ${(err as Error).message}`,
-          help: `Pro subscription required. User can pay at: ${PineAI.sessionUrl(args.session_id)}`,
-        };
+        return errorResult(
+          `Failed to start task: ${(err as Error).message}. ` +
+          `Pro subscription required. User can pay at: ${PineAI.sessionUrl(params.session_id)}`,
+        );
       }
     },
   });
@@ -65,14 +74,14 @@ export function registerTools(api: any, gateway: PineGateway): void {
     parameters: Type.Object({
       session_id: Type.String({ description: 'The Pine Assistant session ID' }),
     }),
-    execute: async (args: { session_id: string }) => {
+    async execute(_toolCallId: string, params: { session_id: string }) {
       const client = gateway.getClient();
-      if (!client) return { error: 'Pine Assistant not connected' };
+      if (!client) return errorResult('Pine Assistant not connected');
       try {
-        const result = await client.sessions.stopTask(args.session_id);
-        return { success: true, message: result.message || 'Task stopped' };
+        const result = await client.sessions.stopTask(params.session_id);
+        return textResult({ success: true, message: result.message || 'Task stopped' });
       } catch (err) {
-        return { error: `Failed to stop task: ${(err as Error).message}` };
+        return errorResult(`Failed to stop task: ${(err as Error).message}`);
       }
     },
   });
@@ -88,19 +97,19 @@ export function registerTools(api: any, gateway: PineGateway): void {
       }),
       shared_url: Type.String({ description: 'The URL that was shared' }),
     }),
-    execute: async (args: { session_id: string; platform: string; shared_url: string }) => {
+    async execute(_toolCallId: string, params: { session_id: string; platform: string; shared_url: string }) {
       const client = gateway.getClient();
-      if (!client) return { error: 'Pine Assistant not connected' };
+      if (!client) return errorResult('Pine Assistant not connected');
       try {
-        const result = await client.sessions.socialShare(args.session_id, args.platform, args.shared_url);
-        return {
+        const result = await client.sessions.socialShare(params.session_id, params.platform, params.shared_url);
+        return textResult({
           success: true,
           amount: result.amount,
           status: result.status,
-          message: `Shared on ${args.platform}! Earned ${result.amount} credits.`,
-        };
+          message: `Shared on ${params.platform}! Earned ${result.amount} credits.`,
+        });
       } catch (err) {
-        return { error: `Social share failed: ${(err as Error).message}` };
+        return errorResult(`Social share failed: ${(err as Error).message}`);
       }
     },
   });
@@ -112,22 +121,22 @@ export function registerTools(api: any, gateway: PineGateway): void {
     parameters: Type.Object({
       file_path: Type.String({ description: 'Path to the file to upload' }),
     }),
-    execute: async (args: { file_path: string }) => {
+    async execute(_toolCallId: string, params: { file_path: string }) {
       const client = gateway.getClient();
-      if (!client) return { error: 'Pine Assistant not connected' };
+      if (!client) return errorResult('Pine Assistant not connected');
       try {
         const fs = await import('fs');
         const path = await import('path');
-        const buffer = fs.readFileSync(args.file_path);
-        const fileName = path.basename(args.file_path);
+        const buffer = fs.readFileSync(params.file_path);
+        const fileName = path.basename(params.file_path);
         const result = await client.sessions.uploadAttachment(new Blob([buffer]), fileName);
-        return {
+        return textResult({
           success: true,
           attachments: result,
           message: `Uploaded ${fileName}. Use pine_send_message with these attachments to send them in a message.`,
-        };
+        });
       } catch (err) {
-        return { error: `Upload failed: ${(err as Error).message}` };
+        return errorResult(`Upload failed: ${(err as Error).message}`);
       }
     },
   });
@@ -152,19 +161,19 @@ export function registerTools(api: any, gateway: PineGateway): void {
         ),
       ),
     }),
-    execute: async (args: { session_id: string; content: string; attachments?: unknown[] }) => {
+    async execute(_toolCallId: string, params: { session_id: string; content: string; attachments?: unknown[] }) {
       try {
-        gateway.sendMessage(args.session_id, args.content, {
-          attachments: args.attachments,
+        gateway.sendMessage(params.session_id, params.content, {
+          attachments: params.attachments,
         });
-        return {
+        return textResult({
           success: true,
-          message: args.attachments?.length
-            ? `Sent message with ${args.attachments.length} attachment(s).`
+          message: params.attachments?.length
+            ? `Sent message with ${params.attachments.length} attachment(s).`
             : 'Sent message.',
-        };
+        });
       } catch (err) {
-        return { error: `Failed to send message: ${(err as Error).message}` };
+        return errorResult(`Failed to send message: ${(err as Error).message}`);
       }
     },
   });
@@ -179,14 +188,14 @@ export function registerTools(api: any, gateway: PineGateway): void {
       }),
       session_id: Type.Optional(Type.String({ description: 'Session ID (for get/delete)' })),
     }),
-    execute: async (args: { action: string; session_id?: string }) => {
+    async execute(_toolCallId: string, params: { action: string; session_id?: string }) {
       const client = gateway.getClient();
-      if (!client) return { error: 'Pine Assistant not connected' };
+      if (!client) return errorResult('Pine Assistant not connected');
       try {
-        switch (args.action) {
+        switch (params.action) {
           case 'list': {
             const result = await client.sessions.list({ limit: 20 });
-            return {
+            return textResult({
               total: result.total,
               sessions: result.sessions.map((s) => ({
                 id: s.id,
@@ -194,22 +203,23 @@ export function registerTools(api: any, gateway: PineGateway): void {
                 state: s.state,
                 updated_at: s.updated_at,
               })),
-            };
+            });
           }
           case 'get': {
-            if (!args.session_id) return { error: 'session_id required for get' };
-            return await client.sessions.get(args.session_id);
+            if (!params.session_id) return errorResult('session_id required for get');
+            const session = await client.sessions.get(params.session_id);
+            return textResult(session);
           }
           case 'delete': {
-            if (!args.session_id) return { error: 'session_id required for delete' };
-            await client.sessions.delete(args.session_id);
-            return { success: true, message: `Session ${args.session_id} deleted` };
+            if (!params.session_id) return errorResult('session_id required for delete');
+            await client.sessions.delete(params.session_id);
+            return textResult({ success: true, message: `Session ${params.session_id} deleted` });
           }
           default:
-            return { error: `Unknown action: ${args.action}` };
+            return errorResult(`Unknown action: ${params.action}`);
         }
       } catch (err) {
-        return { error: (err as Error).message };
+        return errorResult((err as Error).message);
       }
     },
   });
