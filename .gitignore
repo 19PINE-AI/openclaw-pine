@@ -22,3 +22,6 @@ npm-debug.log*
 
 # Coverage
 coverage/
+
+# Lock file (regenerated on install)
+package-lock.json
