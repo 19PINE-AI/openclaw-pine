@@ -25,6 +25,7 @@
   ],
   "scripts": {
     "build": "tsc",
+    "version": "node -e \"const f='openclaw.plugin.json';const j=JSON.parse(require('fs').readFileSync(f));j.version=require('./package.json').version;require('fs').writeFileSync(f,JSON.stringify(j,null,2)+'\\n')\" && git add openclaw.plugin.json",
     "prepublishOnly": "npm run build"
   },
   "keywords": [

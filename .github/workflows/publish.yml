@@ -11,6 +11,7 @@ jobs:
   publish:
     needs: ci
     runs-on: ubuntu-latest
+    environment: npm
     permissions:
       contents: read
       id-token: write
@@ -32,4 +33,4 @@ jobs:
         run: npm run build
 
       - name: Publish
-        run: npm publish --access public
+        run: npm publish --access public --provenance
