@@ -12,6 +12,7 @@
  * Auth tools: pine_auth_request, pine_auth_verify
  */
 
+import { readFileSync } from 'node:fs';
 import { PineGateway } from './gateway.js';
 import { registerTools } from './tools.js';
 import { registerAuthTools, registerAuthCommands } from './auth.js';
@@ -104,29 +105,40 @@ export default function register(api: any) {
             try {
               const cfg = ctx.cfg as { session?: { store?: unknown }; agents?: { list?: Array<{ id: string }> } };
               const agentId = (cfg.agents?.list?.[0]?.id) ?? 'main';
+              ctx.log?.info?.(`[openclaw-pine] resolveStorePath: agentId=${agentId}, storeConfig=${JSON.stringify(cfg.session?.store ?? null)}`);
               const storePath = channelRuntime.session.resolveStorePath(cfg.session?.store, { agentId });
-              const fs = require('fs') as typeof import('fs');
-              const raw = fs.readFileSync(storePath, 'utf-8');
+              ctx.log?.info?.(`[openclaw-pine] storePath=${storePath}`);
+              const raw = readFileSync(storePath, 'utf-8');
+              ctx.log?.info?.(`[openclaw-pine] session store loaded, ${raw.length} bytes`);
               const store = JSON.parse(raw) as Record<string, {
                 deliveryContext?: { channel?: string; to?: string };
                 lastChannel?: string;
                 lastTo?: string;
               }>;
+              const keys = Object.keys(store);
+              ctx.log?.info?.(`[openclaw-pine] session store keys: ${keys.join(', ')}`);
+              ctx.log?.info?.(`[openclaw-pine] looking up session key: "${sessionKeyToLookup}"`);
               const entry = store[sessionKeyToLookup];
+              if (entry) {
+                ctx.log?.info?.(`[openclaw-pine] found entry: deliveryContext=${JSON.stringify(entry.deliveryContext)}, lastChannel=${entry.lastChannel}, lastTo=${entry.lastTo}`);
+              } else {
+                ctx.log?.info?.(`[openclaw-pine] NO entry found for "${sessionKeyToLookup}"`);
+              }
               if (entry?.deliveryContext?.channel && entry?.deliveryContext?.to) {
                 return entry.deliveryContext;
               }
               if (entry?.lastChannel && entry?.lastTo) {
                 return { channel: entry.lastChannel, to: entry.lastTo };
               }
-            } catch {
-              // Session store not available or empty — fall back to no routing
+            } catch (err) {
+              ctx.log?.info?.(`[openclaw-pine] session store lookup failed: ${(err as Error).message}`);
             }
             return {};
           };
 
           // dispatchToAgent: route inbound Pine Assistant events to the OpenClaw agent.
           const dispatchToAgent = async (sessionKey: string, text: string) => {
+            ctx.log?.info?.(`[openclaw-pine] dispatchToAgent called: sessionKey=${sessionKey}, text=${text.slice(0, 100)}`);
             try {
               const sessionId = sessionKey.replace(/^openclaw-pine:/, '');
 
@@ -136,9 +148,15 @@ export default function register(api: any) {
                 accountId: ctx.accountId,
                 peer: { kind: 'direct', id: sessionKey },
               });
+              ctx.log?.info?.(`[openclaw-pine] route resolved: sessionKey=${route.sessionKey}, accountId=${route.accountId}`);
 
               // Find the user's originating channel from the session store
               const userDelivery = resolveUserDeliveryContext(route.sessionKey);
+              if (userDelivery.channel) {
+                ctx.log?.info?.(`[openclaw-pine] routing replies to ${userDelivery.channel} → ${userDelivery.to}`);
+              } else {
+                ctx.log?.info?.(`[openclaw-pine] no user delivery context found for session ${route.sessionKey}, replies go to Pine`);
+              }
 
               const ctxPayload = channelRuntime.reply.finalizeInboundContext({
                 Body: text,
