@@ -1,6 +1,6 @@
 {
   "name": "openclaw-pine",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "OpenClaw channel plugin for Pine AI — Let Pine AI contact customer service for you.",
   "type": "module",
   "main": "dist/index.js",
