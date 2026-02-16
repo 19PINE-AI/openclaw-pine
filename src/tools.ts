@@ -1,15 +1,39 @@
 /**
  * Lifecycle tools — actions that don't map to "sending a message".
  *
+ * Registered as an OpenClawPluginToolFactory so each invocation receives
+ * the calling session's context (sessionKey, messageChannel). This lets us
+ * track which user channel each Pine session originates from.
+ *
  * pine_create_session — create a new Pine Assistant session
  * pine_task_start     — start task execution
  * pine_task_stop      — stop a running task
  * pine_sessions       — list, get, or delete sessions
+ * pine_send_message   — send a message / form response to Pine
+ * pine_social_share   — share results on social media
+ * pine_upload_attachment — upload a document
  */
 
 import { Type } from '@sinclair/typebox';
 import { PineAI } from 'pine-assistant';
 import type { PineGateway } from './gateway.js';
+import { trackSession, resolveLastTo } from './session-tracker.js';
+
+/** The subset of OpenClawPluginToolContext we consume. */
+export interface ToolFactoryContext {
+  sessionKey?: string;
+  messageChannel?: string;
+  agentId?: string;
+  agentAccountId?: string;
+  config?: Record<string, unknown>;
+}
+
+/** The channel runtime subset we need for session-store reads. */
+export interface ChannelRuntimeRef {
+  session: {
+    resolveStorePath: (storeConfig: unknown, opts: { agentId: string }) => string;
+  };
+}
 
 /** Helper: wrap a plain value as an MCP-style tool result. */
 function textResult(data: unknown, isError = false) {
@@ -21,9 +45,43 @@ function errorResult(message: string) {
   return textResult(message, true);
 }
 
-export function registerTools(api: any, gateway: PineGateway): void {
-  // pine_create_session
-  api.registerTool({
+/**
+ * Track the originating user channel for a Pine session.
+ *
+ * Only tracks when the tool is called from a real user channel (not from
+ * a Pine event, which has messageChannel === 'openclaw-pine').
+ */
+function maybeTrackChannel(
+  pineSessionId: string,
+  toolCtx: ToolFactoryContext,
+  channelRuntime: ChannelRuntimeRef | null,
+): void {
+  if (
+    !toolCtx.messageChannel ||
+    toolCtx.messageChannel === 'openclaw-pine' ||
+    !toolCtx.sessionKey
+  ) {
+    return;
+  }
+  const to = channelRuntime
+    ? resolveLastTo(channelRuntime, toolCtx.config ?? {}, toolCtx)
+    : '';
+  trackSession(pineSessionId, {
+    sessionKey: toolCtx.sessionKey,
+    channel: toolCtx.messageChannel,
+    to,
+    accountId: toolCtx.agentAccountId,
+  });
+}
+
+// ── Individual tool builders ────────────────────────────────────────────
+
+function makePineCreateSession(
+  gateway: PineGateway,
+  toolCtx: ToolFactoryContext,
+  channelRuntime: ChannelRuntimeRef | null,
+) {
+  return {
     name: 'pine_create_session',
     description: 'Create a new Pine Assistant session to start a customer service task.',
     parameters: Type.Object({}),
@@ -33,6 +91,7 @@ export function registerTools(api: any, gateway: PineGateway): void {
       try {
         const session = await client.sessions.create();
         await gateway.joinSession(session.id);
+        maybeTrackChannel(session.id, toolCtx, channelRuntime);
         return textResult({
           session_id: session.id,
           state: session.state,
@@ -43,10 +102,11 @@ export function registerTools(api: any, gateway: PineGateway): void {
         return errorResult(`Failed to create session: ${(err as Error).message}`);
       }
     },
-  });
+  };
+}
 
-  // pine_task_start
-  api.registerTool({
+function makePineTaskStart(gateway: PineGateway) {
+  return {
     name: 'pine_task_start',
     description: 'Start task execution for a Pine Assistant session (requires task_ready state). Pro subscription recommended.',
     parameters: Type.Object({
@@ -65,10 +125,11 @@ export function registerTools(api: any, gateway: PineGateway): void {
         );
       }
     },
-  });
+  };
+}
 
-  // pine_task_stop
-  api.registerTool({
+function makePineTaskStop(gateway: PineGateway) {
+  return {
     name: 'pine_task_stop',
     description: 'Stop a running Pine Assistant task.',
     parameters: Type.Object({
@@ -84,10 +145,11 @@ export function registerTools(api: any, gateway: PineGateway): void {
         return errorResult(`Failed to stop task: ${(err as Error).message}`);
       }
     },
-  });
+  };
+}
 
-  // pine_social_share
-  api.registerTool({
+function makePineSocialShare(gateway: PineGateway) {
+  return {
     name: 'pine_social_share',
     description: 'Share a Pine Assistant task result on social media to earn credits for the user.',
     parameters: Type.Object({
@@ -112,10 +174,11 @@ export function registerTools(api: any, gateway: PineGateway): void {
         return errorResult(`Social share failed: ${(err as Error).message}`);
       }
     },
-  });
+  };
+}
 
-  // pine_upload_attachment
-  api.registerTool({
+function makePineUploadAttachment(gateway: PineGateway) {
+  return {
     name: 'pine_upload_attachment',
     description: 'Upload a document (bill, screenshot, etc.) as an attachment for a Pine Assistant session. Returns attachment metadata to pass to pine_send_message.',
     parameters: Type.Object({
@@ -139,10 +202,15 @@ export function registerTools(api: any, gateway: PineGateway): void {
         return errorResult(`Upload failed: ${(err as Error).message}`);
       }
     },
-  });
+  };
+}
 
-  // pine_send_message
-  api.registerTool({
+function makePineSendMessage(
+  gateway: PineGateway,
+  toolCtx: ToolFactoryContext,
+  channelRuntime: ChannelRuntimeRef | null,
+) {
+  return {
     name: 'pine_send_message',
     description: 'Send a message to a Pine Assistant session with optional attachments. Use this after pine_upload_attachment to include uploaded files.',
     parameters: Type.Object({
@@ -166,6 +234,7 @@ export function registerTools(api: any, gateway: PineGateway): void {
         gateway.sendMessage(params.session_id, params.content, {
           attachments: params.attachments,
         });
+        maybeTrackChannel(params.session_id, toolCtx, channelRuntime);
         return textResult({
           success: true,
           message: params.attachments?.length
@@ -176,10 +245,15 @@ export function registerTools(api: any, gateway: PineGateway): void {
         return errorResult(`Failed to send message: ${(err as Error).message}`);
       }
     },
-  });
+  };
+}
 
-  // pine_sessions
-  api.registerTool({
+function makePineSessions(
+  gateway: PineGateway,
+  toolCtx: ToolFactoryContext,
+  channelRuntime: ChannelRuntimeRef | null,
+) {
+  return {
     name: 'pine_sessions',
     description: 'Manage Pine Assistant sessions: list, get details, get message history, join (subscribe to events), or delete.',
     parameters: Type.Object({
@@ -218,8 +292,8 @@ export function registerTools(api: any, gateway: PineGateway): void {
           }
           case 'history': {
             if (!params.session_id) return errorResult('session_id required for history');
-            // Join session first so we receive future events
             await gateway.joinSession(params.session_id);
+            maybeTrackChannel(params.session_id, toolCtx, channelRuntime);
             const history = await client.getHistory(params.session_id, {
               max_messages: 30,
               order: 'asc',
@@ -234,6 +308,7 @@ export function registerTools(api: any, gateway: PineGateway): void {
           case 'join': {
             if (!params.session_id) return errorResult('session_id required for join');
             await gateway.joinSession(params.session_id);
+            maybeTrackChannel(params.session_id, toolCtx, channelRuntime);
             return textResult({
               success: true,
               session_id: params.session_id,
@@ -252,5 +327,39 @@ export function registerTools(api: any, gateway: PineGateway): void {
         return errorResult((err as Error).message);
       }
     },
-  });
+  };
+}
+
+// ── Registration ────────────────────────────────────────────────────────
+
+export function registerTools(api: any, gateway: PineGateway): void {
+  const channelRuntime = (api.runtime?.channel ?? null) as ChannelRuntimeRef | null;
+
+  // Register as a factory (OpenClawPluginToolFactory). OpenClaw calls this per
+  // agent turn with the calling session's context, giving us messageChannel and
+  // sessionKey to track which user channel each Pine session originates from.
+  api.registerTool(
+    (toolCtx: ToolFactoryContext) => {
+      return [
+        makePineCreateSession(gateway, toolCtx, channelRuntime),
+        makePineTaskStart(gateway),
+        makePineTaskStop(gateway),
+        makePineSocialShare(gateway),
+        makePineUploadAttachment(gateway),
+        makePineSendMessage(gateway, toolCtx, channelRuntime),
+        makePineSessions(gateway, toolCtx, channelRuntime),
+      ];
+    },
+    {
+      names: [
+        'pine_create_session',
+        'pine_task_start',
+        'pine_task_stop',
+        'pine_social_share',
+        'pine_upload_attachment',
+        'pine_send_message',
+        'pine_sessions',
+      ],
+    },
+  );
 }

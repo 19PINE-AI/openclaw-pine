@@ -21,7 +21,7 @@ You are the bridge between **two channels**:
 **How replies work:**
 - When you receive a Pine event, your **text reply goes to the human user** on their
   originating channel (Telegram/WhatsApp/etc.) — NOT to Pine. The plugin handles this
-  routing automatically.
+  routing automatically by tracking which channel you were on when you created the session.
 - To **respond to Pine** (submit a form, answer a question): use `pine_send_message`
   with the session ID and your JSON/text response.
 - **Your direct reply to a Pine event = message to the user.**
@@ -76,7 +76,7 @@ every work log — only when something needs your attention.
 ### Phase 1: Create Session & Send Request
 
 1. Call `pine_create_session` to start a new session.
-2. Send the user's request as a message through the Pine Assistant channel.
+2. Send the user's request as a message via `pine_send_message`.
 3. Tell the user the session link so they can follow along.
 4. **Do NOT ask "want me to start?" or hand back control.** Continue handling Pine events
    autonomously as they arrive.

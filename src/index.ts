@@ -5,18 +5,20 @@
  * Socket.IO connection, receives Pine Assistant events (questions, forms, work logs, state
  * changes), and routes them as inbound messages to the OpenClaw agent.
  *
- * The agent responds through the channel, and the outbound adapter sends responses
- * back to Pine Assistant via Socket.IO.
+ * Reply routing: The plugin tracks the real user's channel (e.g., Telegram) via the
+ * session tracker (populated when Pine tools are called from a user channel). When
+ * dispatching Pine events, OriginatingChannel/OriginatingTo are set to the tracked
+ * user channel so the agent's auto-reply always goes to the real user — not to Pine.
  *
  * Lifecycle tools: pine_create_session, pine_task_start, pine_task_stop, pine_sessions
  * Auth tools: pine_auth_request, pine_auth_verify
  */
 
-import { readFileSync } from 'node:fs';
 import { PineGateway } from './gateway.js';
 import { registerTools } from './tools.js';
 import { registerAuthTools, registerAuthCommands } from './auth.js';
 import { resolvePineConfig } from './types.js';
+import { getTrackedChannel } from './session-tracker.js';
 
 const gateway = new PineGateway();
 
@@ -36,7 +38,7 @@ export default function register(api: any) {
     };
   };
 
-  // Register lifecycle tools
+  // Register lifecycle tools (as OpenClawPluginToolFactory for channel tracking)
   registerTools(api, gateway);
 
   // Register auth tools (conversational flow — primary)
@@ -97,66 +99,37 @@ export default function register(api: any) {
         }) => {
           const config = ctx.account;
 
-          // Look up the user's originating channel from the session store.
-          // When the user talks on Telegram, the session store records the delivery
-          // context (channel + to). We read this so Pine event replies route to the
-          // user's channel via OriginatingChannel, not back to Pine.
-          const resolveUserDeliveryContext = (sessionKeyToLookup: string): { channel?: string; to?: string } => {
-            try {
-              const cfg = ctx.cfg as { session?: { store?: unknown }; agents?: { list?: Array<{ id: string }> } };
-              const agentId = (cfg.agents?.list?.[0]?.id) ?? 'main';
-              ctx.log?.info?.(`[openclaw-pine] resolveStorePath: agentId=${agentId}, storeConfig=${JSON.stringify(cfg.session?.store ?? null)}`);
-              const storePath = channelRuntime.session.resolveStorePath(cfg.session?.store, { agentId });
-              ctx.log?.info?.(`[openclaw-pine] storePath=${storePath}`);
-              const raw = readFileSync(storePath, 'utf-8');
-              ctx.log?.info?.(`[openclaw-pine] session store loaded, ${raw.length} bytes`);
-              const store = JSON.parse(raw) as Record<string, {
-                deliveryContext?: { channel?: string; to?: string };
-                lastChannel?: string;
-                lastTo?: string;
-              }>;
-              const keys = Object.keys(store);
-              ctx.log?.info?.(`[openclaw-pine] session store keys: ${keys.join(', ')}`);
-              ctx.log?.info?.(`[openclaw-pine] looking up session key: "${sessionKeyToLookup}"`);
-              const entry = store[sessionKeyToLookup];
-              if (entry) {
-                ctx.log?.info?.(`[openclaw-pine] found entry: deliveryContext=${JSON.stringify(entry.deliveryContext)}, lastChannel=${entry.lastChannel}, lastTo=${entry.lastTo}`);
-              } else {
-                ctx.log?.info?.(`[openclaw-pine] NO entry found for "${sessionKeyToLookup}"`);
-              }
-              if (entry?.deliveryContext?.channel && entry?.deliveryContext?.to) {
-                return entry.deliveryContext;
-              }
-              if (entry?.lastChannel && entry?.lastTo) {
-                return { channel: entry.lastChannel, to: entry.lastTo };
-              }
-            } catch (err) {
-              ctx.log?.info?.(`[openclaw-pine] session store lookup failed: ${(err as Error).message}`);
-            }
-            return {};
-          };
-
-          // dispatchToAgent: route inbound Pine Assistant events to the OpenClaw agent.
+          /**
+           * dispatchToAgent: route inbound Pine events to the OpenClaw agent.
+           *
+           * Looks up the real user's channel from the session tracker and sets
+           * OriginatingChannel/OriginatingTo so the agent's auto-reply goes to
+           * the user (e.g., Telegram), not back to Pine.
+           */
           const dispatchToAgent = async (sessionKey: string, text: string) => {
-            ctx.log?.info?.(`[openclaw-pine] dispatchToAgent called: sessionKey=${sessionKey}, text=${text.slice(0, 100)}`);
+            ctx.log?.info?.(`[openclaw-pine] dispatchToAgent: sessionKey=${sessionKey}, text=${text.slice(0, 120)}`);
             try {
               const sessionId = sessionKey.replace(/^openclaw-pine:/, '');
+              const tracked = getTrackedChannel(sessionId);
 
-              const route = channelRuntime.routing.resolveAgentRoute({
-                cfg: ctx.cfg,
-                channel: 'openclaw-pine',
-                accountId: ctx.accountId,
-                peer: { kind: 'direct', id: sessionKey },
-              });
-              ctx.log?.info?.(`[openclaw-pine] route resolved: sessionKey=${route.sessionKey}, accountId=${route.accountId}`);
-
-              // Find the user's originating channel from the session store
-              const userDelivery = resolveUserDeliveryContext(route.sessionKey);
-              if (userDelivery.channel) {
-                ctx.log?.info?.(`[openclaw-pine] routing replies to ${userDelivery.channel} → ${userDelivery.to}`);
+              // Resolve routing: dispatch to user's session if tracked, else Pine session
+              let route: { sessionKey: string; accountId: string };
+              if (tracked?.sessionKey) {
+                route = { sessionKey: tracked.sessionKey, accountId: tracked.accountId ?? ctx.accountId };
+                ctx.log?.info?.(`[openclaw-pine] routing to user session: ${route.sessionKey} (${tracked.channel} → ${tracked.to})`);
               } else {
-                ctx.log?.info?.(`[openclaw-pine] no user delivery context found for session ${route.sessionKey}, replies go to Pine`);
+                route = channelRuntime.routing.resolveAgentRoute({
+                  cfg: ctx.cfg,
+                  channel: 'openclaw-pine',
+                  accountId: ctx.accountId,
+                  peer: { kind: 'direct', id: sessionKey },
+                });
+                ctx.log?.info?.(`[openclaw-pine] no tracked channel, routing to Pine session: ${route.sessionKey}`);
               }
+
+              // Use tracked `to` for the To field to prevent polluting the session
+              // store's lastTo with the Pine session key.
+              const toField = tracked?.to || sessionKey;
 
               const ctxPayload = channelRuntime.reply.finalizeInboundContext({
                 Body: text,
@@ -164,7 +137,7 @@ export default function register(api: any) {
                 RawBody: text,
                 CommandBody: text,
                 From: sessionKey,
-                To: sessionKey,
+                To: toField,
                 SessionKey: route.sessionKey,
                 AccountId: route.accountId,
                 ChatType: 'direct' as const,
@@ -173,12 +146,11 @@ export default function register(api: any) {
                 Provider: 'openclaw-pine',
                 Surface: 'openclaw-pine',
                 MessageSid: `openclaw-pine-${Date.now()}`,
-                // Route replies to the user's originating channel (e.g., Telegram)
-                // instead of back to Pine. The dispatch system checks:
-                // if OriginatingChannel !== Surface → route via routeReply()
-                ...(userDelivery.channel && userDelivery.to ? {
-                  OriginatingChannel: userDelivery.channel,
-                  OriginatingTo: userDelivery.to,
+                // Rewrite originating source to the real user channel so
+                // auto-reply goes to the user, not back to Pine.
+                ...(tracked?.channel && tracked?.to ? {
+                  OriginatingChannel: tracked.channel,
+                  OriginatingTo: tracked.to,
                 } : {}),
               });
 
@@ -186,11 +158,11 @@ export default function register(api: any) {
                 ctx: ctxPayload,
                 cfg: ctx.cfg,
                 dispatcherOptions: {
-                  // Deliver callback sends to Pine (used as fallback if no
-                  // OriginatingChannel routing). Also handles form JSON responses
-                  // sent explicitly via pine_send_message / outbound.
+                  // Fallback deliver: used when OriginatingChannel routing is not
+                  // available (no tracked channel). Sends to Pine as last resort.
                   deliver: async (payload: { text?: string }) => {
                     if (payload.text) {
+                      ctx.log?.info?.('[openclaw-pine] fallback deliver to Pine (no tracked user channel)');
                       gateway.sendMessage(sessionId, payload.text);
                     }
                   },

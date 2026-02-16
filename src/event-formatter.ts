@@ -28,14 +28,18 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
 
     case S2CEvent.SESSION_FORM_TO_USER: {
       const msg = (data?.message_to_user as string) ?? '';
-      const form = data?.form as { fields?: Array<{ name: string; label?: string; type?: string }> } | undefined;
-      let text = `Pine Assistant needs information: ${msg}\n`;
+      const form = data?.form as { fields?: Array<{ name: string; label?: string; type?: string; options?: string[]; description?: string }> } | undefined;
+      let text = `[FORM — ACTION REQUIRED] Pine Assistant needs the following information from the user. Relay this form to the user and wait for their answers.\n\n${msg}\n\nForm fields:\n`;
       if (form?.fields) {
         for (const f of form.fields) {
-          text += `- ${f.name} (${f.type ?? 'text'}): ${f.label ?? f.name}\n`;
+          text += `- ${f.name}`;
+          if (f.type) text += ` (${f.type})`;
+          if (f.description) text += `: ${f.description}`;
+          if (f.options?.length) text += ` — options: ${f.options.join(', ')}`;
+          text += '\n';
         }
       }
-      text += '\nRespond with JSON: {"field_name": "value"}';
+      text += '\nAfter getting answers from the user, submit via pine_send_message with JSON: {"field_name": "value"}';
       return text;
     }
 

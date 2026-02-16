@@ -1,0 +1,73 @@
+/**
+ * Session tracker — maps Pine session IDs to the user's originating channel context.
+ *
+ * Populated when Pine tools are called from a real user channel (e.g., Telegram).
+ * Consumed when Pine events arrive and need to be dispatched with channel metadata.
+ */
+
+import { readFileSync } from 'node:fs';
+
+export type UserChannelContext = {
+  /** User's OpenClaw session key (e.g., "agent:main:main"). */
+  sessionKey: string;
+  /** Originating channel provider (e.g., "telegram", "whatsapp"). */
+  channel: string;
+  /** Outbound target on that channel (e.g., Telegram chat ID). */
+  to: string;
+  /** Channel account ID. */
+  accountId?: string;
+  /** Thread ID if applicable. */
+  threadId?: string | number;
+};
+
+const sessionMap = new Map<string, UserChannelContext>();
+
+/** Record the user's channel context for a Pine session. */
+export function trackSession(pineSessionId: string, ctx: UserChannelContext): void {
+  sessionMap.set(pineSessionId, ctx);
+}
+
+/** Look up the tracked user channel context for a Pine session. */
+export function getTrackedChannel(pineSessionId: string): UserChannelContext | undefined {
+  return sessionMap.get(pineSessionId);
+}
+
+/** Remove tracking for a Pine session (e.g., on task completion). */
+export function removeSession(pineSessionId: string): void {
+  sessionMap.delete(pineSessionId);
+}
+
+/** Clear all tracked sessions (e.g., on gateway stop). */
+export function clearAllSessions(): void {
+  sessionMap.clear();
+}
+
+/**
+ * Resolve the `lastTo` (outbound target) from the session store for a given session key.
+ *
+ * The OpenClawPluginToolContext provides `sessionKey` and `messageChannel` but not the
+ * outbound target (e.g., Telegram chat ID). This reads it from the session store file.
+ */
+export function resolveLastTo(
+  channelRuntime: {
+    session: { resolveStorePath: (storeConfig: unknown, opts: { agentId: string }) => string };
+  },
+  cfg: Record<string, unknown>,
+  toolCtx: { sessionKey?: string; agentId?: string },
+): string {
+  if (!toolCtx.sessionKey) return '';
+  try {
+    const sessionCfg = cfg.session as { store?: unknown } | undefined;
+    const agentId = toolCtx.agentId ?? 'main';
+    const storePath = channelRuntime.session.resolveStorePath(sessionCfg?.store, { agentId });
+    const raw = readFileSync(storePath, 'utf-8');
+    const store = JSON.parse(raw) as Record<string, {
+      deliveryContext?: { to?: string };
+      lastTo?: string;
+    }>;
+    const entry = store[toolCtx.sessionKey];
+    return entry?.lastTo ?? entry?.deliveryContext?.to ?? '';
+  } catch {
+    return '';
+  }
+}

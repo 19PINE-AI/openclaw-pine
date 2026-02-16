@@ -15,6 +15,7 @@ import {
 } from 'pine-assistant';
 import type { PineConfig } from './types.js';
 import { formatEventForAgent } from './event-formatter.js';
+import { removeSession, clearAllSessions } from './session-tracker.js';
 
 export interface GatewayContext {
   config: PineConfig;
@@ -110,6 +111,11 @@ export class PineGateway {
         for await (const event of this.client.listen(sessionId)) {
           if (this.aborted) return;
 
+          // Log every raw event from Pine SDK for debugging
+          const rawData = event.data as Record<string, unknown> | undefined;
+          const rawSnippet = rawData ? JSON.stringify(rawData).slice(0, 300) : '(no data)';
+          ctx.log?.info?.(`[openclaw-pine] RAW event: session=${sessionId} type=${event.type} messageId=${event.messageId ?? '-'} data=${rawSnippet}`);
+
           if (event.type === S2CEvent.SESSION_FORM_TO_USER && event.messageId) {
             this.lastFormMessageId.set(sessionId, event.messageId);
           }
@@ -127,16 +133,14 @@ export class PineGateway {
             continue;
           }
 
-          // Actionable event: format, prepend accumulated context, dispatch
+          // Actionable event: format and dispatch (without background activity prefix).
+          // Previously we prepended accumulated work logs as [Background activity],
+          // but the agent was treating the entire message as "stay silent" when it saw
+          // that prefix, even when the actionable event (like a form) followed it.
           const text = formatEventForAgent(event, sessionId);
           if (text) {
-            const buf = this.workLogBuffer.get(sessionId);
-            let dispatched = text;
-            if (buf && buf.length > 0) {
-              dispatched = `[Background activity]\n${buf.join('\n')}\n\n${text}`;
-              this.workLogBuffer.delete(sessionId);
-            }
-            await ctx.dispatchToAgent(sessionKey, dispatched);
+            this.workLogBuffer.delete(sessionId);
+            await ctx.dispatchToAgent(sessionKey, text);
           }
 
           if (event.type === S2CEvent.SESSION_STATE) {
@@ -144,17 +148,19 @@ export class PineGateway {
             if (state === 'task_finished' || state === 'task_cancelled' || state === 'task_stale') {
               this.workLogBuffer.delete(sessionId);
               this.activeSessions.delete(sessionId);
+              removeSession(sessionId);
               return;
             }
           }
         }
       } catch (err) {
         if (!this.aborted) {
-          ctx.log?.debug?.(`Pine Assistant: listen loop restarting for ${sessionId}: ${(err as Error).message}`);
+          ctx.log?.info?.(`[openclaw-pine] listen loop error for ${sessionId}, restarting in 1s: ${(err as Error).message}`);
         }
       }
 
       if (!this.aborted && this.activeSessions.has(sessionId)) {
+        ctx.log?.info?.(`[openclaw-pine] listen iterator ended for ${sessionId}, re-entering in 1s`);
         await new Promise((r) => setTimeout(r, 1000));
       }
     }
@@ -189,6 +195,7 @@ export class PineGateway {
     this.activeSessions.clear();
     this.lastFormMessageId.clear();
     this.workLogBuffer.clear();
+    clearAllSessions();
     this.client?.disconnect();
     this.client = null;
     this.gatewayCtx = null;
