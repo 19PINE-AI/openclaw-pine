@@ -40,14 +40,22 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
     }
 
     case S2CEvent.SESSION_TASK_READY: {
+      // Metered (credits) billing — mutually exclusive with SESSION_REWARD.
       const required = (data?.required as number) ?? 0;
+      const suggested = (data?.suggested as number) ?? 0;
       const confirmed = (data?.confirmed as boolean) ?? false;
       if (confirmed) {
         // Backend auto-starts the task when credits are sufficient — do NOT call pine_task_start.
-        return `[Task auto-started] Credits confirmed (${required} required). Task is starting automatically.`;
+        return `[Task auto-started] User has enough credits (${required} required). Task is starting automatically — do NOT call pine_task_start.`;
       }
       const url = PineAI.sessionUrl(sessionId);
-      return `[Credits insufficient] ${required} credits required. Ask the user to add credits at: ${url}`;
+      const suggestedHint = suggested > required ? ` (${suggested} suggested for best results)` : '';
+      return (
+        `[Credits insufficient] ${required} credits required${suggestedHint}.\n` +
+        `The user needs to add credits before the task can start.\n` +
+        `Tell the user to add credits at: ${url}\n` +
+        `Once credits are added, a [Task auto-started] event will arrive automatically.`
+      );
     }
 
     case S2CEvent.SESSION_TASK_FINISHED: {
