@@ -65,8 +65,8 @@ pine_auth_verify({ email: "user@example.com", code: "123456" })
 
 The tool automatically:
 - Verifies the code with Pine AI
-- Saves credentials to `~/.openclaw/openclaw.json` (both channel config and plugin entry)
-- Enables the Pine Assistant channel
+- Saves credentials to `~/.openclaw/openclaw.json` under `plugins.entries.openclaw-pine`
+- Sets `enabled: true` on the plugin entry — no need for `openclaw doctor --fix`
 
 **If verification fails:**
 - Invalid code — ask the user to double-check the code and try again (call `pine_auth_verify` with the corrected code).
@@ -76,7 +76,7 @@ The tool automatically:
 
 Tell the user to restart the gateway for the new credentials to take effect:
 
-"Authentication successful! Please restart the gateway to activate Pine Assistant:"
+"Authentication successful! Pine Assistant is now enabled. Please restart the gateway to activate it:"
 
 ```
 openclaw gateway restart

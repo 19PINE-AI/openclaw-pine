@@ -86,7 +86,7 @@ export class PineGateway {
 
   private async listenSessionLoop(sessionId: string): Promise<void> {
     if (!this.client || !this.gatewayCtx) return;
-    const sessionKey = `pine:${sessionId}`;
+    const sessionKey = `openclaw-pine:${sessionId}`;
     const ctx = this.gatewayCtx;
 
     while (!this.aborted && this.activeSessions.has(sessionId)) {

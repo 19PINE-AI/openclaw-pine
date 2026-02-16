@@ -32,7 +32,7 @@ export default function register(api: any) {
   // Register Pine Assistant as a channel
   api.registerChannel?.({
     plugin: {
-      id: 'pine',
+      id: 'openclaw-pine',
       meta: {
         label: 'Pine Assistant',
         icon: '🌲',
@@ -46,11 +46,11 @@ export default function register(api: any) {
       },
       config: {
         listAccountIds: (cfg: Record<string, unknown>) => {
-          // Check channels.pine (standard channel config)
+          // Check channels['openclaw-pine'] (standard channel config)
           const channels = cfg.channels as Record<string, unknown> | undefined;
-          const pine = channels?.pine as Record<string, unknown> | undefined;
-          if (pine?.accounts) return Object.keys(pine.accounts as Record<string, unknown>);
-          if (pine?.access_token) return ['default'];
+          const chCfg = channels?.['openclaw-pine'] as Record<string, unknown> | undefined;
+          if (chCfg?.accounts) return Object.keys(chCfg.accounts as Record<string, unknown>);
+          if (chCfg?.access_token) return ['default'];
 
           // Fallback: check plugins.entries.openclaw-pine.config
           const plugins = cfg.plugins as Record<string, unknown> | undefined;
@@ -94,37 +94,53 @@ export default function register(api: any) {
               // @ts-expect-error — OpenClaw modules resolved at runtime
               const { resolveAgentRoute } = await import('openclaw/routing/resolve-route');
 
+              const sessionId = sessionKey.replace(/^openclaw-pine:/, '');
+
               const route = resolveAgentRoute({
                 cfg: ctx.cfg,
-                channelId: 'pine',
+                channel: 'openclaw-pine',
                 accountId: ctx.accountId,
-                senderId: sessionKey,
+                peer: { kind: 'direct', id: sessionKey },
               });
 
               const ctxPayload = finalizeInboundContext({
-                channelId: 'pine',
-                accountId: ctx.accountId,
-                chatId: sessionKey,
-                senderId: sessionKey,
-                senderName: 'Pine Assistant',
-                text,
-                route,
-                cfg: ctx.cfg,
+                Body: text,
+                BodyForAgent: text,
+                RawBody: text,
+                CommandBody: text,
+                From: sessionKey,
+                To: sessionKey,
+                SessionKey: route.sessionKey,
+                AccountId: route.accountId,
+                ChatType: 'direct' as const,
+                SenderName: 'Pine Assistant',
+                SenderId: sessionKey,
+                Provider: 'openclaw-pine',
+                Surface: 'openclaw-pine',
+                MessageSid: `openclaw-pine-${Date.now()}`,
+                OriginatingChannel: 'openclaw-pine' as const,
+                OriginatingTo: sessionKey,
               });
 
               await dispatchReplyWithBufferedBlockDispatcher({
                 ctx: ctxPayload,
                 cfg: ctx.cfg,
-                dispatcherOptions: { runtime: ctx.runtime },
+                dispatcherOptions: {
+                  deliver: async (payload: { text?: string }) => {
+                    if (payload.text) {
+                      gateway.sendMessage(sessionId, payload.text);
+                    }
+                  },
+                },
               });
             } catch (err) {
               // Fallback: if OpenClaw imports are not available (e.g., standalone testing),
               // log the event so it's not silently lost.
-              ctx.log?.info(`[pine] inbound ${sessionKey}: ${text.slice(0, 200)}`);
+              ctx.log?.info(`[openclaw-pine] inbound ${sessionKey}: ${text.slice(0, 200)}`);
               if ((err as Error).message?.includes('Cannot find module')) {
-                ctx.log?.info?.('[pine] OpenClaw dispatch not available (standalone mode)');
+                ctx.log?.info?.('[openclaw-pine] OpenClaw dispatch not available (standalone mode)');
               } else {
-                ctx.log?.error?.(`[pine] dispatch error: ${(err as Error).message}`);
+                ctx.log?.error?.(`[openclaw-pine] dispatch error: ${(err as Error).message}`);
               }
             }
           };
@@ -143,13 +159,13 @@ export default function register(api: any) {
       outbound: {
         deliveryMode: 'direct' as const,
         sendText: async (ctx: { to: string; text: string }) => {
-          // 'to' is the session key like "pine:12345"
-          const sessionId = ctx.to.replace(/^pine:/, '');
+          // 'to' is the session key like "openclaw-pine:12345"
+          const sessionId = ctx.to.replace(/^openclaw-pine:/, '');
           await gateway.sendMessage(sessionId, ctx.text);
           return { ok: true };
         },
         sendPayload: async (ctx: { to: string; text: string; payload?: { type?: string; data?: unknown } }) => {
-          const sessionId = ctx.to.replace(/^pine:/, '');
+          const sessionId = ctx.to.replace(/^openclaw-pine:/, '');
           const payload = ctx.payload as { type?: string; data?: Record<string, unknown>; attachments?: unknown[] } | undefined;
 
           // Try to parse JSON from text for form responses
