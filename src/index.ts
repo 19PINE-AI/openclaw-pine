@@ -20,6 +20,18 @@ import { resolvePineConfig } from './types.js';
 const gateway = new PineGateway();
 
 export default function register(api: any) {
+  // Capture plugin runtime API — reply/routing live under api.runtime.channel.
+  // This is NOT the same as ctx.runtime passed to startAccount (which is RuntimeEnv).
+  const channelRuntime = api.runtime?.channel as {
+    reply: {
+      finalizeInboundContext: (...args: unknown[]) => Record<string, unknown>;
+      dispatchReplyWithBufferedBlockDispatcher: (params: Record<string, unknown>) => Promise<unknown>;
+    };
+    routing: {
+      resolveAgentRoute: (input: Record<string, unknown>) => { sessionKey: string; accountId: string };
+    };
+  };
+
   // Register lifecycle tools
   registerTools(api, gateway);
 
@@ -82,29 +94,19 @@ export default function register(api: any) {
           const config = ctx.account;
 
           // dispatchToAgent: route inbound Pine Assistant events to the OpenClaw agent.
-          // Uses the plugin runtime API (ctx.runtime) to access OpenClaw internals.
-          const rt = ctx.runtime as {
-            reply: {
-              finalizeInboundContext: (...args: unknown[]) => Record<string, unknown>;
-              dispatchReplyWithBufferedBlockDispatcher: (params: Record<string, unknown>) => Promise<unknown>;
-            };
-            routing: {
-              resolveAgentRoute: (input: Record<string, unknown>) => { sessionKey: string; accountId: string };
-            };
-          };
-
+          // Uses pluginRuntime captured from api.runtime in register() (NOT ctx.runtime).
           const dispatchToAgent = async (sessionKey: string, text: string) => {
             try {
               const sessionId = sessionKey.replace(/^openclaw-pine:/, '');
 
-              const route = rt.routing.resolveAgentRoute({
+              const route = channelRuntime.routing.resolveAgentRoute({
                 cfg: ctx.cfg,
                 channel: 'openclaw-pine',
                 accountId: ctx.accountId,
                 peer: { kind: 'direct', id: sessionKey },
               });
 
-              const ctxPayload = rt.reply.finalizeInboundContext({
+              const ctxPayload = channelRuntime.reply.finalizeInboundContext({
                 Body: text,
                 BodyForAgent: text,
                 RawBody: text,
@@ -123,7 +125,7 @@ export default function register(api: any) {
                 OriginatingTo: sessionKey,
               });
 
-              await rt.reply.dispatchReplyWithBufferedBlockDispatcher({
+              await channelRuntime.reply.dispatchReplyWithBufferedBlockDispatcher({
                 ctx: ctxPayload,
                 cfg: ctx.cfg,
                 dispatcherOptions: {
