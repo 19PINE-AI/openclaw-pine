@@ -131,11 +131,11 @@ export default function register(api: any) {
                 ctx: ctxPayload,
                 cfg: ctx.cfg,
                 dispatcherOptions: {
-                  // No-op deliver: the agent's auto-reply is NOT sent to Pine.
-                  // Pine responses happen only through explicit tool calls
-                  // (pine_send_message, form JSON via outbound). The agent uses
-                  // the message tool to talk to the user on their channel.
-                  deliver: async () => {},
+                  deliver: async (payload: { text?: string }) => {
+                    if (payload.text) {
+                      gateway.sendMessage(sessionId, payload.text);
+                    }
+                  },
                 },
               });
             } catch (err) {
