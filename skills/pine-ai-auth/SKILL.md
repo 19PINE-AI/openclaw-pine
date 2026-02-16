@@ -1,20 +1,20 @@
 ---
-name: pine-ai-auth
-description: Set up or refresh Pine AI authentication via the built-in auth tools.
+name: pine-assistant-auth
+description: Set up or refresh Pine Assistant authentication via the built-in auth tools.
 metadata:
   { "openclaw": { "emoji": "🔑" } }
 ---
 
-# Pine AI Auth Setup
+# Pine Assistant Auth Setup
 
 ## When to use
 
 Use this skill when **any** of these are true:
 
-- The user asks to set up Pine AI, configure Pine, or authenticate
-- A Pine AI tool invocation returns "not authenticated" or credentials are missing
-- A Pine AI operation fails with `TOKEN_EXPIRED`, `UNAUTHORIZED`, or a 401 response
-- The user says their Pine AI token isn't working
+- The user asks to set up Pine Assistant, configure Pine, or authenticate
+- A Pine Assistant tool invocation returns "not authenticated" or credentials are missing
+- A Pine Assistant operation fails with `TOKEN_EXPIRED`, `UNAUTHORIZED`, or a 401 response
+- The user says their Pine Assistant token isn't working
 
 Do **not** use this skill for creating sessions or starting tasks — see the `pine-ai` skill for that.
 
@@ -26,7 +26,7 @@ Do **not** use this skill for creating sessions or starting tasks — see the `p
 
 This auth flow sends a verification code to the user's email inbox. The user **must be available** to check their email and tell you the code. This cannot be automated.
 
-**Recommended timing:** Run this flow right after plugin installation or when the user explicitly asks to set up Pine AI — not during an unattended or automated workflow.
+**Recommended timing:** Run this flow right after plugin installation or when the user explicitly asks to set up Pine Assistant — not during an unattended or automated workflow.
 
 ## Step-by-step instructions
 
@@ -80,7 +80,7 @@ The gateway **must be restarted** after authentication for the new credentials t
 
 ## Token refresh
 
-Access tokens expire periodically. When a Pine AI operation fails with `TOKEN_EXPIRED` or a 401 error:
+Access tokens expire periodically. When a Pine Assistant operation fails with `TOKEN_EXPIRED` or a 401 error:
 
 1. Inform the user their token has expired and needs to be refreshed
 2. Re-run this auth flow starting from step 1

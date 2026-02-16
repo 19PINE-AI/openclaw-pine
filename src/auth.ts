@@ -1,5 +1,5 @@
 /**
- * Auth flow for Pine AI plugin.
+ * Auth flow for Pine Assistant plugin.
  *
  * Provides two surfaces:
  *  1. Tools (pine_auth_request / pine_auth_verify) — the primary,
@@ -27,7 +27,7 @@ export function registerAuthTools(api: any): void {
   api.registerTool({
     name: 'pine_auth_request',
     description:
-      'Start Pine AI authentication. Sends a verification code to the user\'s ' +
+      'Start Pine Assistant authentication. Sends a verification code to the user\'s ' +
       'Pine AI account email. After calling this, ask the user to check their email ' +
       '(including spam) and provide the code, then call pine_auth_verify.',
     parameters: Type.Object({
@@ -63,7 +63,7 @@ export function registerAuthTools(api: any): void {
             : '';
 
         return {
-          content: [{ type: 'text', text: `Pine AI auth request failed: ${message}.${hint}` }],
+          content: [{ type: 'text', text: `Pine Assistant auth request failed: ${message}.${hint}` }],
           isError: true,
         };
       }
@@ -74,7 +74,7 @@ export function registerAuthTools(api: any): void {
   api.registerTool({
     name: 'pine_auth_verify',
     description:
-      'Complete Pine AI authentication. Verifies the code the user received by email, ' +
+      'Complete Pine Assistant authentication. Verifies the code the user received by email, ' +
       'saves the credentials to openclaw.json, and tells the user to restart the gateway. ' +
       'Must be called after pine_auth_request.',
     parameters: Type.Object({
@@ -156,7 +156,7 @@ export function registerAuthTools(api: any): void {
           : ' Ask the user to double-check the code and try again.';
 
         return {
-          content: [{ type: 'text', text: `Pine AI auth verification failed: ${message}.${hint}` }],
+          content: [{ type: 'text', text: `Pine Assistant auth verification failed: ${message}.${hint}` }],
           isError: true,
         };
       }
@@ -171,12 +171,12 @@ export function registerAuthTools(api: any): void {
 export function registerAuthCommands(api: any): void {
   api.registerCli?.(
     ({ program }: any) => {
-      const pine = program.command('pine').description('Pine AI plugin');
-      const auth = pine.command('auth').description('Pine AI authentication');
+      const pine = program.command('pine').description('Pine Assistant plugin');
+      const auth = pine.command('auth').description('Pine Assistant authentication');
 
       auth
         .command('setup')
-        .description('Set up Pine AI authentication')
+        .description('Set up Pine Assistant authentication')
         .option('--email <email>', 'Your Pine AI account email')
         .action(async (opts: any) => {
           if (!opts.email) {

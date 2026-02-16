@@ -42,9 +42,9 @@ export class PineGateway {
       baseUrl: config.base_url,
     });
 
-    log?.info('Pine AI: connecting...');
+    log?.info('Pine Assistant: connecting...');
     await this.client.connect();
-    log?.info('Pine AI: connected, ready event received');
+    log?.info('Pine Assistant: connected, ready event received');
 
     try {
       const { sessions } = await this.client.sessions.list({ limit: 50 });
@@ -54,9 +54,9 @@ export class PineGateway {
       for (const s of active) {
         await this.joinSession(s.id);
       }
-      log?.info(`Pine AI: joined ${active.length} active sessions`);
+      log?.info(`Pine Assistant: joined ${active.length} active sessions`);
     } catch (err) {
-      log?.error(`Pine AI: failed to list/join sessions: ${(err as Error).message}`);
+      log?.error(`Pine Assistant: failed to list/join sessions: ${(err as Error).message}`);
     }
 
     abortSignal.addEventListener('abort', () => {
@@ -72,14 +72,14 @@ export class PineGateway {
     try {
       await this.client.joinSession(sessionId);
     } catch (err) {
-      this.gatewayCtx.log?.error(`Pine AI: failed to join session ${sessionId}: ${(err as Error).message}`);
+      this.gatewayCtx.log?.error(`Pine Assistant: failed to join session ${sessionId}: ${(err as Error).message}`);
       this.activeSessions.delete(sessionId);
       return;
     }
 
     this.listenSessionLoop(sessionId).catch((err) => {
       if (!this.aborted) {
-        this.gatewayCtx?.log?.error(`Pine AI: listener error for ${sessionId}: ${(err as Error).message}`);
+        this.gatewayCtx?.log?.error(`Pine Assistant: listener error for ${sessionId}: ${(err as Error).message}`);
       }
     });
   }
@@ -113,7 +113,7 @@ export class PineGateway {
         }
       } catch (err) {
         if (!this.aborted) {
-          ctx.log?.debug?.(`Pine AI: listen loop restarting for ${sessionId}: ${(err as Error).message}`);
+          ctx.log?.debug?.(`Pine Assistant: listen loop restarting for ${sessionId}: ${(err as Error).message}`);
         }
       }
 
@@ -128,7 +128,7 @@ export class PineGateway {
   }
 
   sendMessage(sessionId: string, content: string, opts?: { attachments?: unknown[] }): void {
-    if (!this.client) throw new Error('Pine AI not connected');
+    if (!this.client) throw new Error('Pine Assistant not connected');
     this.client.sendMessage(sessionId, content, opts);
   }
 

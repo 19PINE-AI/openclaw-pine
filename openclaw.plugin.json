@@ -1,8 +1,8 @@
 {
   "id": "openclaw-pine",
-  "name": "Pine AI",
+  "name": "Pine Assistant",
   "version": "0.1.0",
-  "description": "Let Pine AI contact customer service for you — negotiate bills, cancel subscriptions, resolve disputes, and more.",
+  "description": "Let Pine Assistant contact customer service for you — negotiate bills, cancel subscriptions, resolve disputes, and more.",
   "channels": ["pine"],
   "configSchema": {
     "type": "object",

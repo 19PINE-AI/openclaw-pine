@@ -1,5 +1,5 @@
 /**
- * Format Pine AI Socket.IO events into human-readable text for the OpenClaw agent.
+ * Format Pine Assistant Socket.IO events into human-readable text for the OpenClaw agent.
  */
 
 import { S2CEvent, PineAI, type ChatEvent } from 'pine-ai';
@@ -21,7 +21,7 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
     case S2CEvent.SESSION_FORM_TO_USER: {
       const msg = (data?.message_to_user as string) ?? '';
       const form = data?.form as { fields?: Array<{ name: string; label?: string; type?: string }> } | undefined;
-      let text = `Pine AI needs information: ${msg}\n`;
+      let text = `Pine Assistant needs information: ${msg}\n`;
       if (form?.fields) {
         for (const f of form.fields) {
           text += `- ${f.name} (${f.type ?? 'text'}): ${f.label ?? f.name}\n`;
@@ -45,7 +45,7 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
       const desc = completion?.result_description ?? '';
       let msg = `[Task complete] ${title}${desc ? ` — ${desc}` : ''}`;
       if (completion?.show_share_buttons) {
-        msg += '\n\nShare your success to earn Pine AI credits! Use `pine_social_share` to share on LinkedIn, X, or Facebook.';
+        msg += '\n\nShare your success to earn Pine Assistant credits! Use `pine_social_share` to share on LinkedIn, X, or Facebook.';
         if (completion.share_text) msg += `\nSuggested share text: "${completion.share_text}"`;
       }
       return msg;
@@ -81,7 +81,7 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
     case S2CEvent.SESSION_ERROR: {
       const code = (data?.code as string) ?? 'unknown';
       const message = (data?.message as string) ?? '';
-      return `[Pine AI error] ${code}: ${message}`;
+      return `[Pine Assistant error] ${code}: ${message}`;
     }
 
     case S2CEvent.SESSION_INPUT_STATE:

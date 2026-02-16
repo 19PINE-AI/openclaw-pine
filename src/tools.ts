@@ -1,7 +1,7 @@
 /**
  * Lifecycle tools — actions that don't map to "sending a message".
  *
- * pine_create_session — create a new Pine AI session
+ * pine_create_session — create a new Pine Assistant session
  * pine_task_start     — start task execution
  * pine_task_stop      — stop a running task
  * pine_sessions       — list, get, or delete sessions
@@ -15,11 +15,11 @@ export function registerTools(api: any, gateway: PineGateway): void {
   // pine_create_session
   api.registerTool({
     name: 'pine_create_session',
-    description: 'Create a new Pine AI session to start a customer service task.',
+    description: 'Create a new Pine Assistant session to start a customer service task.',
     parameters: Type.Object({}),
     execute: async () => {
       const client = gateway.getClient();
-      if (!client) return { error: 'Pine AI not connected' };
+      if (!client) return { error: 'Pine Assistant not connected' };
       try {
         const session = await client.sessions.create();
         // Join via gateway so events are routed to the agent
@@ -39,13 +39,13 @@ export function registerTools(api: any, gateway: PineGateway): void {
   // pine_task_start
   api.registerTool({
     name: 'pine_task_start',
-    description: 'Start task execution for a Pine AI session (requires task_ready state). Pro subscription recommended.',
+    description: 'Start task execution for a Pine Assistant session (requires task_ready state). Pro subscription recommended.',
     parameters: Type.Object({
-      session_id: Type.String({ description: 'The Pine AI session ID' }),
+      session_id: Type.String({ description: 'The Pine Assistant session ID' }),
     }),
     execute: async (args: { session_id: string }) => {
       const client = gateway.getClient();
-      if (!client) return { error: 'Pine AI not connected' };
+      if (!client) return { error: 'Pine Assistant not connected' };
       try {
         const result = await client.sessions.startTask(args.session_id);
         return { success: true, message: result.message || 'Task started' };
@@ -61,13 +61,13 @@ export function registerTools(api: any, gateway: PineGateway): void {
   // pine_task_stop
   api.registerTool({
     name: 'pine_task_stop',
-    description: 'Stop a running Pine AI task.',
+    description: 'Stop a running Pine Assistant task.',
     parameters: Type.Object({
-      session_id: Type.String({ description: 'The Pine AI session ID' }),
+      session_id: Type.String({ description: 'The Pine Assistant session ID' }),
     }),
     execute: async (args: { session_id: string }) => {
       const client = gateway.getClient();
-      if (!client) return { error: 'Pine AI not connected' };
+      if (!client) return { error: 'Pine Assistant not connected' };
       try {
         const result = await client.sessions.stopTask(args.session_id);
         return { success: true, message: result.message || 'Task stopped' };
@@ -80,9 +80,9 @@ export function registerTools(api: any, gateway: PineGateway): void {
   // pine_social_share
   api.registerTool({
     name: 'pine_social_share',
-    description: 'Share a Pine AI task result on social media to earn credits for the user.',
+    description: 'Share a Pine Assistant task result on social media to earn credits for the user.',
     parameters: Type.Object({
-      session_id: Type.String({ description: 'The Pine AI session ID' }),
+      session_id: Type.String({ description: 'The Pine Assistant session ID' }),
       platform: Type.Union([Type.Literal('x'), Type.Literal('facebook'), Type.Literal('linkedin')], {
         description: 'Social media platform',
       }),
@@ -90,7 +90,7 @@ export function registerTools(api: any, gateway: PineGateway): void {
     }),
     execute: async (args: { session_id: string; platform: string; shared_url: string }) => {
       const client = gateway.getClient();
-      if (!client) return { error: 'Pine AI not connected' };
+      if (!client) return { error: 'Pine Assistant not connected' };
       try {
         const result = await client.sessions.socialShare(args.session_id, args.platform, args.shared_url);
         return {
@@ -108,13 +108,13 @@ export function registerTools(api: any, gateway: PineGateway): void {
   // pine_upload_attachment
   api.registerTool({
     name: 'pine_upload_attachment',
-    description: 'Upload a document (bill, screenshot, etc.) as an attachment for a Pine AI session. Returns attachment metadata to pass to pine_send_message.',
+    description: 'Upload a document (bill, screenshot, etc.) as an attachment for a Pine Assistant session. Returns attachment metadata to pass to pine_send_message.',
     parameters: Type.Object({
       file_path: Type.String({ description: 'Path to the file to upload' }),
     }),
     execute: async (args: { file_path: string }) => {
       const client = gateway.getClient();
-      if (!client) return { error: 'Pine AI not connected' };
+      if (!client) return { error: 'Pine Assistant not connected' };
       try {
         const fs = await import('fs');
         const path = await import('path');
@@ -135,9 +135,9 @@ export function registerTools(api: any, gateway: PineGateway): void {
   // pine_send_message
   api.registerTool({
     name: 'pine_send_message',
-    description: 'Send a message to a Pine AI session with optional attachments. Use this after pine_upload_attachment to include uploaded files.',
+    description: 'Send a message to a Pine Assistant session with optional attachments. Use this after pine_upload_attachment to include uploaded files.',
     parameters: Type.Object({
-      session_id: Type.String({ description: 'The Pine AI session ID' }),
+      session_id: Type.String({ description: 'The Pine Assistant session ID' }),
       content: Type.String({ description: 'Message text to send' }),
       attachments: Type.Optional(
         Type.Array(
@@ -172,7 +172,7 @@ export function registerTools(api: any, gateway: PineGateway): void {
   // pine_sessions
   api.registerTool({
     name: 'pine_sessions',
-    description: 'List, get, or delete Pine AI sessions.',
+    description: 'List, get, or delete Pine Assistant sessions.',
     parameters: Type.Object({
       action: Type.Union([Type.Literal('list'), Type.Literal('get'), Type.Literal('delete')], {
         description: 'Action to perform',
@@ -181,7 +181,7 @@ export function registerTools(api: any, gateway: PineGateway): void {
     }),
     execute: async (args: { action: string; session_id?: string }) => {
       const client = gateway.getClient();
-      if (!client) return { error: 'Pine AI not connected' };
+      if (!client) return { error: 'Pine Assistant not connected' };
       try {
         switch (args.action) {
           case 'list': {

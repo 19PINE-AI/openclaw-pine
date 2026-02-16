@@ -1,12 +1,12 @@
 /**
- * openclaw-pine — Channel plugin for Pine AI.
+ * openclaw-pine — Channel plugin for Pine Assistant.
  *
- * Registers Pine AI as a channel (like Telegram). The plugin maintains a persistent
- * Socket.IO connection, receives Pine AI events (questions, forms, work logs, state
+ * Registers Pine Assistant as a channel (like Telegram). The plugin maintains a persistent
+ * Socket.IO connection, receives Pine Assistant events (questions, forms, work logs, state
  * changes), and routes them as inbound messages to the OpenClaw agent.
  *
  * The agent responds through the channel, and the outbound adapter sends responses
- * back to Pine AI via Socket.IO.
+ * back to Pine Assistant via Socket.IO.
  *
  * Lifecycle tools: pine_create_session, pine_task_start, pine_task_stop, pine_sessions
  * Auth tools: pine_auth_request, pine_auth_verify
@@ -29,12 +29,12 @@ export default function register(api: any) {
   // Register CLI commands for authentication (manual fallback)
   registerAuthCommands(api);
 
-  // Register Pine AI as a channel
+  // Register Pine Assistant as a channel
   api.registerChannel?.({
     plugin: {
       id: 'pine',
       meta: {
-        label: 'Pine AI',
+        label: 'Pine Assistant',
         icon: '🌲',
       },
       capabilities: {
@@ -72,7 +72,7 @@ export default function register(api: any) {
         }) => {
           const config = ctx.account;
 
-          // dispatchToAgent: route inbound Pine AI events to the OpenClaw agent.
+          // dispatchToAgent: route inbound Pine Assistant events to the OpenClaw agent.
           // Uses dynamic import() for OpenClaw internals — these modules only exist
           // at runtime inside the OpenClaw process. If unavailable (standalone testing),
           // falls back to logging.
@@ -97,7 +97,7 @@ export default function register(api: any) {
                 accountId: ctx.accountId,
                 chatId: sessionKey,
                 senderId: sessionKey,
-                senderName: 'Pine AI',
+                senderName: 'Pine Assistant',
                 text,
                 route,
                 cfg: ctx.cfg,
@@ -165,4 +165,4 @@ export default function register(api: any) {
 }
 
 export const id = 'openclaw-pine';
-export const name = 'Pine AI';
+export const name = 'Pine Assistant';
