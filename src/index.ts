@@ -14,7 +14,7 @@
 
 import { PineGateway } from './gateway.js';
 import { registerTools } from './tools.js';
-import { registerAuthTools } from './auth.js';
+import { registerAuthTools, registerAuthCommands } from './auth.js';
 import { resolvePineConfig } from './types.js';
 
 const gateway = new PineGateway();
@@ -23,8 +23,11 @@ export default function register(api: any) {
   // Register lifecycle tools
   registerTools(api, gateway);
 
-  // Register auth tools
+  // Register auth tools (conversational flow — primary)
   registerAuthTools(api);
+
+  // Register CLI commands for authentication (manual fallback)
+  registerAuthCommands(api);
 
   // Register Pine AI as a channel
   api.registerChannel?.({

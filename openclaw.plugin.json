@@ -21,7 +21,7 @@
         "default": "https://www.19pine.ai"
       }
     },
-    "required": ["access_token", "user_id"]
+    "required": []
   },
   "uiHints": {
     "access_token": {
