@@ -84,9 +84,12 @@ After Pine has enough information, two events arrive in sequence:
 2. **Then ONE of these billing events** (they are mutually exclusive):
    - **`[Payment] No payment needed`** — free tier or subscription. Call `pine_task_start`.
    - **`[Payment completed]`** — user already paid. Call `pine_task_start`.
-   - **`[Payment required]`** with a pay URL — tell the user to pay at the URL. Do NOT
-     call `pine_task_start` yet. When payment succeeds, a `[Payment completed]` event
-     will arrive — then call `pine_task_start`.
+   - **`[Payment required]`** — a detailed billing summary. **Relay the full details to the
+     user**: current bill, potential savings, pre-authorized amount, and the payment URL.
+     For percentage-based billing, explain that Pine only charges if it saves money.
+     The user must review and confirm payment at the URL (or upgrade to Pine Pro).
+     Do NOT call `pine_task_start` yet. When payment succeeds, a `[Payment completed]`
+     event will arrive — then call `pine_task_start`.
    - **`[Task auto-started]`** — metered credits confirmed, backend already started the
      task. Do **NOT** call `pine_task_start` (it's already running).
    - **`[Credits insufficient]`** — tell the user to add credits at the URL.

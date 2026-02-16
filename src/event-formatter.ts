@@ -79,9 +79,11 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
     case S2CEvent.SESSION_REWARD: {
       const chargeType = (data?.charge_type as string) ?? 'unknown';
       const status = (data?.status as string) ?? '';
+      const content = (data?.content as string) ?? '';
       const url = PineAI.sessionUrl(sessionId);
+      const currency = (data?.currency_symbol as string) ?? '$';
 
-      // Free / subscription users — can start immediately
+      // Free — can start immediately
       if (chargeType === 'free') {
         return `[Payment] No payment needed. Call pine_task_start to begin.`;
       }
@@ -89,11 +91,41 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
       if (status === 'succeeded') {
         return `[Payment completed] Payment received. Call pine_task_start to begin.`;
       }
-      // Pending payment — user must pay first
+
+      // Pending payment — build a detailed billing summary for the user
+      const bill = (data?.original_bill_amount as number) ?? 0;
       const savings = (data?.estimated_savings as number) ?? 0;
-      const currency = (data?.currency_symbol as string) ?? '$';
-      const savingsHint = savings > 0 ? ` Estimated savings: ${currency}${savings}.` : '';
-      return `[Payment required] Billing type: ${chargeType}.${savingsHint} User must complete payment at: ${url}`;
+      const pct = (data?.charge_percentage as number) ?? 0;
+      const pctMin = (data?.charge_percentage_min as number) ?? 0;
+      const fixedAmount = (data?.fixed_charge_amount as number) ?? 0;
+      const fixedMin = (data?.fixed_charge_amount_min as number) ?? 0;
+
+      const lines: string[] = [`[Payment required]`];
+      if (content) lines.push(content);
+
+      if (chargeType === 'percentage_based_one_time' || chargeType === 'percentage_based_recurring_bill_period') {
+        lines.push(`Billing: Pay only for results — ${Math.round(pct * 100)}% of savings (min ${Math.round(pctMin * 100)}%).`);
+        if (bill > 0) lines.push(`Current bill: ${currency}${bill}`);
+        if (savings > 0) {
+          const tipAmount = Math.round(savings * pct * 100) / 100;
+          lines.push(`Potential savings: ${currency}${savings}`);
+          lines.push(`Pre-authorized amount: ${currency}${tipAmount} (${Math.round(pct * 100)}% of ${currency}${savings})`);
+        }
+        lines.push(`If Pine doesn't save money, the user is only charged a nominal cost recovery fee.`);
+      } else if (chargeType === 'fixed_fee' || chargeType === 'upfront_fixed_fee') {
+        lines.push(`Billing: Fixed fee of ${currency}${fixedAmount}${fixedMin > 0 ? ` (min ${currency}${fixedMin})` : ''}.`);
+        if (savings > 0) lines.push(`Potential savings: ${currency}${savings}`);
+      } else {
+        lines.push(`Billing type: ${chargeType}.`);
+        if (savings > 0) lines.push(`Potential savings: ${currency}${savings}`);
+      }
+
+      lines.push('');
+      lines.push(`The user can also upgrade to Pine Pro for unlimited tasks.`);
+      lines.push(`Tell the user to review and confirm payment at: ${url}`);
+      lines.push(`Once payment is confirmed, a [Payment completed] event will arrive — then call pine_task_start.`);
+
+      return lines.join('\n');
     }
 
     case S2CEvent.SESSION_PAYMENT: {
