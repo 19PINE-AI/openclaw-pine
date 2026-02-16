@@ -1,0 +1,39 @@
+{
+  "name": "openclaw-pine",
+  "version": "0.1.0",
+  "description": "OpenClaw channel plugin for Pine AI — Let Pine AI contact customer service for you.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "openclaw": {
+    "extensions": ["./dist/index.js"]
+  },
+  "files": [
+    "dist",
+    "openclaw.plugin.json",
+    "skills",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": ["openclaw", "plugin", "pine-ai", "customer-service", "channel"],
+  "author": "Pine AI",
+  "license": "MIT",
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "@sinclair/typebox": "^0.32.0",
+    "pine-ai": "file:../pine-js"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0"
+  }
+}

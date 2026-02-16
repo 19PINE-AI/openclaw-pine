@@ -1,0 +1,42 @@
+{
+  "id": "openclaw-pine",
+  "name": "Pine AI",
+  "version": "0.1.0",
+  "description": "Let Pine AI contact customer service for you — negotiate bills, cancel subscriptions, resolve disputes, and more.",
+  "channels": ["pine"],
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "access_token": {
+        "type": "string",
+        "description": "Pine access token (from email verification)"
+      },
+      "user_id": {
+        "type": "string",
+        "description": "Pine user ID"
+      },
+      "base_url": {
+        "type": "string",
+        "description": "Pine AI base URL",
+        "default": "https://www.19pine.ai"
+      }
+    },
+    "required": ["access_token", "user_id"]
+  },
+  "uiHints": {
+    "access_token": {
+      "label": "Pine Access Token",
+      "placeholder": "From pine auth or developers.19pine.ai",
+      "sensitive": true
+    },
+    "user_id": {
+      "label": "Pine User ID",
+      "placeholder": "Your Pine AI user ID"
+    },
+    "base_url": {
+      "label": "Base URL",
+      "advanced": true
+    }
+  },
+  "skills": ["skills/pine-ai", "skills/pine-ai-auth"]
+}
