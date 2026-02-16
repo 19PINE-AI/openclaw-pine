@@ -30,6 +30,9 @@ export default function register(api: any) {
     routing: {
       resolveAgentRoute: (input: Record<string, unknown>) => { sessionKey: string; accountId: string };
     };
+    session: {
+      resolveStorePath: (storeConfig: unknown, opts: { agentId: string }) => string;
+    };
   };
 
   // Register lifecycle tools
@@ -93,8 +96,36 @@ export default function register(api: any) {
         }) => {
           const config = ctx.account;
 
+          // Look up the user's originating channel from the session store.
+          // When the user talks on Telegram, the session store records the delivery
+          // context (channel + to). We read this so Pine event replies route to the
+          // user's channel via OriginatingChannel, not back to Pine.
+          const resolveUserDeliveryContext = (sessionKeyToLookup: string): { channel?: string; to?: string } => {
+            try {
+              const cfg = ctx.cfg as { session?: { store?: unknown }; agents?: { list?: Array<{ id: string }> } };
+              const agentId = (cfg.agents?.list?.[0]?.id) ?? 'main';
+              const storePath = channelRuntime.session.resolveStorePath(cfg.session?.store, { agentId });
+              const fs = require('fs') as typeof import('fs');
+              const raw = fs.readFileSync(storePath, 'utf-8');
+              const store = JSON.parse(raw) as Record<string, {
+                deliveryContext?: { channel?: string; to?: string };
+                lastChannel?: string;
+                lastTo?: string;
+              }>;
+              const entry = store[sessionKeyToLookup];
+              if (entry?.deliveryContext?.channel && entry?.deliveryContext?.to) {
+                return entry.deliveryContext;
+              }
+              if (entry?.lastChannel && entry?.lastTo) {
+                return { channel: entry.lastChannel, to: entry.lastTo };
+              }
+            } catch {
+              // Session store not available or empty — fall back to no routing
+            }
+            return {};
+          };
+
           // dispatchToAgent: route inbound Pine Assistant events to the OpenClaw agent.
-          // Uses pluginRuntime captured from api.runtime in register() (NOT ctx.runtime).
           const dispatchToAgent = async (sessionKey: string, text: string) => {
             try {
               const sessionId = sessionKey.replace(/^openclaw-pine:/, '');
@@ -105,6 +136,9 @@ export default function register(api: any) {
                 accountId: ctx.accountId,
                 peer: { kind: 'direct', id: sessionKey },
               });
+
+              // Find the user's originating channel from the session store
+              const userDelivery = resolveUserDeliveryContext(route.sessionKey);
 
               const ctxPayload = channelRuntime.reply.finalizeInboundContext({
                 Body: text,
@@ -121,16 +155,22 @@ export default function register(api: any) {
                 Provider: 'openclaw-pine',
                 Surface: 'openclaw-pine',
                 MessageSid: `openclaw-pine-${Date.now()}`,
-                // Do NOT set OriginatingChannel to openclaw-pine — the agent's
-                // auto-reply should NOT be sent to Pine. The agent must use
-                // Pine tools explicitly to respond to Pine, and the message tool
-                // to respond to the user on their originating channel.
+                // Route replies to the user's originating channel (e.g., Telegram)
+                // instead of back to Pine. The dispatch system checks:
+                // if OriginatingChannel !== Surface → route via routeReply()
+                ...(userDelivery.channel && userDelivery.to ? {
+                  OriginatingChannel: userDelivery.channel,
+                  OriginatingTo: userDelivery.to,
+                } : {}),
               });
 
               await channelRuntime.reply.dispatchReplyWithBufferedBlockDispatcher({
                 ctx: ctxPayload,
                 cfg: ctx.cfg,
                 dispatcherOptions: {
+                  // Deliver callback sends to Pine (used as fallback if no
+                  // OriginatingChannel routing). Also handles form JSON responses
+                  // sent explicitly via pine_send_message / outbound.
                   deliver: async (payload: { text?: string }) => {
                     if (payload.text) {
                       gateway.sendMessage(sessionId, payload.text);
