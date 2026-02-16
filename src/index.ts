@@ -121,19 +121,21 @@ export default function register(api: any) {
                 Provider: 'openclaw-pine',
                 Surface: 'openclaw-pine',
                 MessageSid: `openclaw-pine-${Date.now()}`,
-                OriginatingChannel: 'openclaw-pine' as const,
-                OriginatingTo: sessionKey,
+                // Do NOT set OriginatingChannel to openclaw-pine — the agent's
+                // auto-reply should NOT be sent to Pine. The agent must use
+                // Pine tools explicitly to respond to Pine, and the message tool
+                // to respond to the user on their originating channel.
               });
 
               await channelRuntime.reply.dispatchReplyWithBufferedBlockDispatcher({
                 ctx: ctxPayload,
                 cfg: ctx.cfg,
                 dispatcherOptions: {
-                  deliver: async (payload: { text?: string }) => {
-                    if (payload.text) {
-                      gateway.sendMessage(sessionId, payload.text);
-                    }
-                  },
+                  // No-op deliver: the agent's auto-reply is NOT sent to Pine.
+                  // Pine responses happen only through explicit tool calls
+                  // (pine_send_message, form JSON via outbound). The agent uses
+                  // the message tool to talk to the user on their channel.
+                  deliver: async () => {},
                 },
               });
             } catch (err) {

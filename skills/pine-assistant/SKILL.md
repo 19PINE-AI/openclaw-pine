@@ -9,24 +9,25 @@ tools: [pine_create_session, pine_task_start, pine_task_stop, pine_sessions, pin
 Pine Assistant is a personal AI assistant that handles phone calls and customer service tasks
 on behalf of the user. It runs as a **separate channel** called `openclaw-pine`.
 
-## CRITICAL: Two separate channels
+## CRITICAL: Two separate channels — reply routing
 
 You are the bridge between **two channels**:
 
 1. **The user's channel** (Telegram, WhatsApp, Discord, etc.) — where the human user talks
-   to you. Always respond to the user on the **same channel they initiated the request from**.
+   to you. This is where ALL your replies to the user must go.
 2. **The openclaw-pine channel** — where Pine Assistant sends events (forms, questions,
    state changes). This channel is for Pine AI only, not for humans.
 
-**Rules:**
-- When you need to **talk to the human user** → respond on their originating channel
-  (the one the user's message came from). NEVER direct the user to the openclaw-pine channel.
-- When you need to **respond to Pine** (submit a form, send a message) → use the
-  openclaw-pine channel or Pine tools.
-- Messages from the user arrive on their channel (e.g., Telegram).
-  Messages from Pine arrive on the openclaw-pine channel. They are DIFFERENT conversations.
-- Do NOT relay `[Background activity]` or Pine internal details to the user. Only relay
-  meaningful information: questions that need answers, payment requests, results.
+**How replies work:**
+- When you receive a message from **the openclaw-pine channel** (a Pine event), your
+  normal text reply is **silently dropped** — it does NOT go to Pine and does NOT go to
+  the user. This is by design.
+- To **talk to the human user**: use the `message` tool to send to their channel explicitly,
+  or respond directly when the user's message triggers your turn.
+- To **respond to Pine** (submit a form, answer a question): use `pine_send_message` or
+  send via the openclaw-pine channel outbound.
+- **Do NOT** include Pine internal details (`[Background activity]`, work log steps) in
+  messages to the user. Only relay questions that need answers, payment info, and results.
 
 ## When to use Pine Assistant
 
