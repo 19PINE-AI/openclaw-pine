@@ -70,9 +70,6 @@ export default function register(api: any) {
           const config = ctx.account;
 
           // dispatchToAgent: route inbound Pine AI events to the OpenClaw agent.
-          // This uses the same pattern as the Telegram plugin's bot-message-dispatch.ts:
-          // it calls the OpenClaw agent dispatch mechanism to process the inbound message.
-          // dispatchToAgent: route inbound Pine AI events to the OpenClaw agent.
           // Uses dynamic import() for OpenClaw internals — these modules only exist
           // at runtime inside the OpenClaw process. If unavailable (standalone testing),
           // falls back to logging.
@@ -141,7 +138,7 @@ export default function register(api: any) {
         },
         sendPayload: async (ctx: { to: string; text: string; payload?: { type?: string; data?: unknown } }) => {
           const sessionId = ctx.to.replace(/^pine:/, '');
-          const payload = ctx.payload as { type?: string; data?: Record<string, unknown> } | undefined;
+          const payload = ctx.payload as { type?: string; data?: Record<string, unknown>; attachments?: unknown[] } | undefined;
 
           // Try to parse JSON from text for form responses
           if (ctx.text.startsWith('{')) {
@@ -152,7 +149,9 @@ export default function register(api: any) {
             } catch { /* not JSON, send as text */ }
           }
 
-          await gateway.sendMessage(sessionId, ctx.text);
+          await gateway.sendMessage(sessionId, ctx.text, {
+            attachments: payload?.attachments,
+          });
           return { ok: true };
         },
       },

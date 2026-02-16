@@ -4,16 +4,14 @@
  * startAccount(): connect to Pine backend, join active sessions, listen for events.
  * stopAccount(): disconnect cleanly.
  *
- * Stream buffering is applied here: text_part events are merged,
- * work_log_part events are debounced, non-streaming events dispatch immediately.
+ * The gateway re-enters the listen loop when it exits (e.g., after waiting_input)
+ * to catch subsequent events during multi-interaction flows.
  */
 
 import {
   PineAI,
   S2CEvent,
   type ChatEvent,
-  type SessionState,
-  type InputState,
 } from 'pine-ai';
 import type { PineConfig } from './types.js';
 import { formatEventForAgent } from './event-formatter.js';
@@ -29,9 +27,14 @@ export class PineGateway {
   private client: PineAI | null = null;
   private activeSessions = new Set<string>();
   private aborted = false;
+  /** Track the last form message_id per session for form responses. */
+  private lastFormMessageId = new Map<string, string>();
+  /** Store the gateway context for later use (joining new sessions from tools). */
+  private gatewayCtx: GatewayContext | null = null;
 
   async start(ctx: GatewayContext): Promise<void> {
-    const { config, abortSignal, dispatchToAgent, log } = ctx;
+    const { config, abortSignal, log } = ctx;
+    this.gatewayCtx = ctx;
 
     this.client = new PineAI({
       accessToken: config.access_token,
@@ -43,72 +46,97 @@ export class PineGateway {
     await this.client.connect();
     log?.info('Pine AI: connected, ready event received');
 
-    // Join existing active sessions
     try {
       const { sessions } = await this.client.sessions.list({ limit: 50 });
       const active = sessions.filter((s) =>
         ['chat', 'task_ready', 'task_processing', 'task_interrupted'].includes(s.state),
       );
       for (const s of active) {
-        await this.joinSession(s.id, ctx);
+        await this.joinSession(s.id);
       }
       log?.info(`Pine AI: joined ${active.length} active sessions`);
     } catch (err) {
       log?.error(`Pine AI: failed to list/join sessions: ${(err as Error).message}`);
     }
 
-    // Listen for abort
     abortSignal.addEventListener('abort', () => {
       this.aborted = true;
       this.stop();
     });
   }
 
-  async joinSession(sessionId: string, ctx: GatewayContext): Promise<void> {
-    if (!this.client || this.activeSessions.has(sessionId)) return;
+  async joinSession(sessionId: string): Promise<void> {
+    if (!this.client || !this.gatewayCtx || this.activeSessions.has(sessionId)) return;
     this.activeSessions.add(sessionId);
 
     try {
       await this.client.joinSession(sessionId);
     } catch (err) {
-      ctx.log?.error(`Pine AI: failed to join session ${sessionId}: ${(err as Error).message}`);
+      this.gatewayCtx.log?.error(`Pine AI: failed to join session ${sessionId}: ${(err as Error).message}`);
       this.activeSessions.delete(sessionId);
       return;
     }
 
-    // Start listening for events (async generator in background)
-    this.listenSession(sessionId, ctx).catch((err) => {
+    this.listenSessionLoop(sessionId).catch((err) => {
       if (!this.aborted) {
-        ctx.log?.error(`Pine AI: listener error for ${sessionId}: ${(err as Error).message}`);
+        this.gatewayCtx?.log?.error(`Pine AI: listener error for ${sessionId}: ${(err as Error).message}`);
       }
     });
   }
 
-  private async listenSession(sessionId: string, ctx: GatewayContext): Promise<void> {
-    if (!this.client) return;
+  private async listenSessionLoop(sessionId: string): Promise<void> {
+    if (!this.client || !this.gatewayCtx) return;
     const sessionKey = `pine:${sessionId}`;
+    const ctx = this.gatewayCtx;
 
-    for await (const event of this.client.listen(sessionId)) {
-      if (this.aborted) break;
-      const text = formatEventForAgent(event, sessionId);
-      if (text) {
-        await ctx.dispatchToAgent(sessionKey, text);
+    while (!this.aborted && this.activeSessions.has(sessionId)) {
+      try {
+        for await (const event of this.client.listen(sessionId)) {
+          if (this.aborted) return;
+
+          if (event.type === S2CEvent.SESSION_FORM_TO_USER && event.messageId) {
+            this.lastFormMessageId.set(sessionId, event.messageId);
+          }
+
+          const text = formatEventForAgent(event, sessionId);
+          if (text) {
+            await ctx.dispatchToAgent(sessionKey, text);
+          }
+
+          if (event.type === S2CEvent.SESSION_STATE) {
+            const state = (event.data as Record<string, unknown>)?.content as string;
+            if (state === 'task_finished' || state === 'task_cancelled' || state === 'task_stale') {
+              this.activeSessions.delete(sessionId);
+              return;
+            }
+          }
+        }
+      } catch (err) {
+        if (!this.aborted) {
+          ctx.log?.debug?.(`Pine AI: listen loop restarting for ${sessionId}: ${(err as Error).message}`);
+        }
+      }
+
+      if (!this.aborted && this.activeSessions.has(sessionId)) {
+        await new Promise((r) => setTimeout(r, 1000));
       }
     }
   }
 
-  /** Send a text message to Pine AI on behalf of the agent. */
-  sendMessage(sessionId: string, content: string): void {
+  getLastFormMessageId(sessionId: string): string {
+    return this.lastFormMessageId.get(sessionId) ?? '0';
+  }
+
+  sendMessage(sessionId: string, content: string, opts?: { attachments?: unknown[] }): void {
     if (!this.client) throw new Error('Pine AI not connected');
-    this.client.sendMessage(sessionId, content);
+    this.client.sendMessage(sessionId, content, opts);
   }
 
-  /** Send a form response to Pine AI. */
   sendFormResponse(sessionId: string, messageId: string, formData: Record<string, unknown>): void {
-    this.client?.sendFormResponse(sessionId, messageId, formData);
+    const mid = messageId !== '0' ? messageId : this.getLastFormMessageId(sessionId);
+    this.client?.sendFormResponse(sessionId, mid, formData);
   }
 
-  /** Send auth confirmation (OTP etc). */
   sendAuthConfirmation(sessionId: string, messageId: string, data: Record<string, unknown>): void {
     this.client?.sendAuthConfirmation(sessionId, messageId, data);
   }
@@ -122,7 +150,9 @@ export class PineGateway {
       try { this.client?.leaveSession(sid); } catch { /* best effort */ }
     }
     this.activeSessions.clear();
+    this.lastFormMessageId.clear();
     this.client?.disconnect();
     this.client = null;
+    this.gatewayCtx = null;
   }
 }

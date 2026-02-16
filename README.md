@@ -28,8 +28,7 @@ Or use the auth tools:
 Pine AI runs as a **channel** — just like Telegram. The plugin maintains a persistent
 Socket.IO connection to the Pine AI backend. When Pine AI sends an event (a question,
 a form, a work log update, an OTP request), it arrives as an inbound message to the
-agent automatically. The agent decides what to do: answer directly, ask the human
-user, start a task, or relay an OTP code.
+agent automatically.
 
 ### Stream buffering
 
@@ -42,18 +41,35 @@ message, not individual chunks — avoiding expensive per-chunk LLM calls.
 - `pine_task_start` — start task execution (Pro subscription)
 - `pine_task_stop` — stop a running task
 - `pine_sessions` — list, get, or delete sessions
+- `pine_social_share` — share task results on social media (earn credits)
+- `pine_upload_attachment` — upload evidence documents (bills, screenshots)
 
-### Example
+### Agent behavior: respond, stay silent, or ask the human
+
+Pine AI behaves like a human assistant — it sends acknowledgments, does work, then
+sends the real response. The agent must NOT reply to every message or it creates an
+infinite loop.
+
+**Respond** when Pine AI sends a form, asks a question you can answer, says task_ready, or finishes.
+
+**Stay silent** when Pine AI sends acknowledgments ("Got it!"), work logs, state changes, or status updates.
+
+**Ask the human** when Pine AI needs OTP codes, PINs, security answers, scheduling confirmation, or anything not provided. Never hallucinate answers.
+
+See `skills/pine-ai/SKILL.md` for the full behavioral rules.
+
+### Example flow
 
 User: "Negotiate my Comcast bill down to $50/month"
 
 1. Agent calls `pine_create_session`
 2. Agent sends message through Pine AI channel
-3. Pine AI asks questions (arrive as inbound messages)
-4. Agent answers or relays to user
+3. Pine AI researches, sends work logs (agent stays silent)
+4. Pine AI sends a form asking for account details (agent fills it)
 5. Pine AI says "task_ready" — agent calls `pine_task_start`
-6. Pine AI executes (work logs stream in)
-7. Task finishes with summary
+6. Pine AI executes: calls Comcast, negotiates (agent stays silent)
+7. Pine AI may need OTP (agent asks the human, relays code)
+8. Task finishes with summary (agent shares with human)
 
 ## License
 

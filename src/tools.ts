@@ -22,8 +22,8 @@ export function registerTools(api: any, gateway: PineGateway): void {
       if (!client) return { error: 'Pine AI not connected' };
       try {
         const session = await client.sessions.create();
-        // Join the new session so events flow
-        await client.joinSession(session.id);
+        // Join via gateway so events are routed to the agent
+        await gateway.joinSession(session.id);
         return {
           session_id: session.id,
           state: session.state,
@@ -73,6 +73,98 @@ export function registerTools(api: any, gateway: PineGateway): void {
         return { success: true, message: result.message || 'Task stopped' };
       } catch (err) {
         return { error: `Failed to stop task: ${(err as Error).message}` };
+      }
+    },
+  });
+
+  // pine_social_share
+  api.registerTool({
+    name: 'pine_social_share',
+    description: 'Share a Pine AI task result on social media to earn credits for the user.',
+    parameters: Type.Object({
+      session_id: Type.String({ description: 'The Pine AI session ID' }),
+      platform: Type.Union([Type.Literal('x'), Type.Literal('facebook'), Type.Literal('linkedin')], {
+        description: 'Social media platform',
+      }),
+      shared_url: Type.String({ description: 'The URL that was shared' }),
+    }),
+    execute: async (args: { session_id: string; platform: string; shared_url: string }) => {
+      const client = gateway.getClient();
+      if (!client) return { error: 'Pine AI not connected' };
+      try {
+        const result = await client.sessions.socialShare(args.session_id, args.platform, args.shared_url);
+        return {
+          success: true,
+          amount: result.amount,
+          status: result.status,
+          message: `Shared on ${args.platform}! Earned ${result.amount} credits.`,
+        };
+      } catch (err) {
+        return { error: `Social share failed: ${(err as Error).message}` };
+      }
+    },
+  });
+
+  // pine_upload_attachment
+  api.registerTool({
+    name: 'pine_upload_attachment',
+    description: 'Upload a document (bill, screenshot, etc.) as an attachment for a Pine AI session. Returns attachment metadata to pass to pine_send_message.',
+    parameters: Type.Object({
+      file_path: Type.String({ description: 'Path to the file to upload' }),
+    }),
+    execute: async (args: { file_path: string }) => {
+      const client = gateway.getClient();
+      if (!client) return { error: 'Pine AI not connected' };
+      try {
+        const fs = await import('fs');
+        const path = await import('path');
+        const buffer = fs.readFileSync(args.file_path);
+        const fileName = path.basename(args.file_path);
+        const result = await client.sessions.uploadAttachment(new Blob([buffer]), fileName);
+        return {
+          success: true,
+          attachments: result,
+          message: `Uploaded ${fileName}. Use pine_send_message with these attachments to send them in a message.`,
+        };
+      } catch (err) {
+        return { error: `Upload failed: ${(err as Error).message}` };
+      }
+    },
+  });
+
+  // pine_send_message
+  api.registerTool({
+    name: 'pine_send_message',
+    description: 'Send a message to a Pine AI session with optional attachments. Use this after pine_upload_attachment to include uploaded files.',
+    parameters: Type.Object({
+      session_id: Type.String({ description: 'The Pine AI session ID' }),
+      content: Type.String({ description: 'Message text to send' }),
+      attachments: Type.Optional(
+        Type.Array(
+          Type.Object({
+            id: Type.String({ description: 'Attachment ID from pine_upload_attachment' }),
+            size: Type.Optional(Type.Number()),
+            name: Type.Optional(Type.String()),
+            type: Type.Optional(Type.String()),
+            upload_timestamp: Type.Optional(Type.String()),
+          }),
+          { description: 'Attachment metadata returned by pine_upload_attachment' },
+        ),
+      ),
+    }),
+    execute: async (args: { session_id: string; content: string; attachments?: unknown[] }) => {
+      try {
+        gateway.sendMessage(args.session_id, args.content, {
+          attachments: args.attachments,
+        });
+        return {
+          success: true,
+          message: args.attachments?.length
+            ? `Sent message with ${args.attachments.length} attachment(s).`
+            : 'Sent message.',
+        };
+      } catch (err) {
+        return { error: `Failed to send message: ${(err as Error).message}` };
       }
     },
   });

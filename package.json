@@ -12,7 +12,9 @@
     }
   },
   "openclaw": {
-    "extensions": ["./dist/index.js"]
+    "extensions": [
+      "./dist/index.js"
+    ]
   },
   "files": [
     "dist",
@@ -25,7 +27,13 @@
     "build": "tsc",
     "prepublishOnly": "npm run build"
   },
-  "keywords": ["openclaw", "plugin", "pine-ai", "customer-service", "channel"],
+  "keywords": [
+    "openclaw",
+    "plugin",
+    "pine-ai",
+    "customer-service",
+    "channel"
+  ],
   "author": "Pine AI",
   "license": "MIT",
   "repository": {
@@ -36,12 +44,15 @@
   "bugs": {
     "url": "https://github.com/RunVid/openclaw-pine/issues"
   },
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
     "@sinclair/typebox": "^0.32.0",
     "pine-ai": "^0.1.0"
   },
   "devDependencies": {
+    "@types/node": "^25.2.3",
     "typescript": "^5.0.0"
   }
 }

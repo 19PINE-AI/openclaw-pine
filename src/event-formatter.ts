@@ -37,10 +37,18 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
     }
 
     case S2CEvent.SESSION_TASK_FINISHED: {
-      const completion = data?.completion as { result_title?: string; result_description?: string } | undefined;
+      const completion = data?.completion as {
+        result_title?: string; result_description?: string;
+        show_share_buttons?: boolean; share_text?: string;
+      } | undefined;
       const title = completion?.result_title ?? 'Task complete';
       const desc = completion?.result_description ?? '';
-      return `[Task complete] ${title}${desc ? ` — ${desc}` : ''}`;
+      let msg = `[Task complete] ${title}${desc ? ` — ${desc}` : ''}`;
+      if (completion?.show_share_buttons) {
+        msg += '\n\nShare your success to earn Pine AI credits! Use `pine_social_share` to share on LinkedIn, X, or Facebook.';
+        if (completion.share_text) msg += `\nSuggested share text: "${completion.share_text}"`;
+      }
+      return msg;
     }
 
     case S2CEvent.SESSION_INTERACTIVE_AUTH_CONFIRMATION: {
@@ -87,6 +95,12 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
     }
 
     default:
-      return null;
+      // Pass through ALL unknown events — the OpenClaw agent is intelligent
+      // enough to interpret any message type, including future ones.
+      if (data) {
+        const summary = JSON.stringify(data).slice(0, 500);
+        return `[${event.type}] ${summary}`;
+      }
+      return `[${event.type}]`;
   }
 }
