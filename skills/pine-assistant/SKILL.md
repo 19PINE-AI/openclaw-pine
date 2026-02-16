@@ -20,6 +20,12 @@ Use Pine Assistant when the user wants:
 Do NOT use Pine Assistant for general-purpose AI voice calls where the developer controls the
 conversation (interviews, sales, brainstorming). Use pine_voice_call for those.
 
+## Before you start: check authentication
+
+If any Pine Assistant tool returns **"Pine Assistant not connected"**, it means the plugin is not
+authenticated yet. Follow the `pine-assistant-auth` skill to set up authentication first, then
+come back here.
+
 ## The Complete Flow
 
 A typical Pine Assistant task follows this sequence. Stay engaged throughout — do NOT assume

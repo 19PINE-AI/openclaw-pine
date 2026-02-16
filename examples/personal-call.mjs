@@ -9,7 +9,7 @@
  *   PINE_ACCESS_TOKEN=... PINE_USER_ID=... node personal-call.mjs
  */
 
-import { PineAI, S2CEvent } from 'pine-ai';
+import { PineAI, S2CEvent } from 'pine-assistant';
 
 const client = new PineAI({
   accessToken: process.env.PINE_ACCESS_TOKEN,

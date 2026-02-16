@@ -38,5 +38,5 @@
       "advanced": true
     }
   },
-  "skills": ["skills/pine-ai", "skills/pine-ai-auth"]
+  "skills": ["skills/pine-assistant", "skills/pine-assistant-auth"]
 }

@@ -12,7 +12,7 @@ import {
   PineAI,
   S2CEvent,
   type ChatEvent,
-} from 'pine-ai';
+} from 'pine-assistant';
 import type { PineConfig } from './types.js';
 import { formatEventForAgent } from './event-formatter.js';
 

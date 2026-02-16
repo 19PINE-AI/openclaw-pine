@@ -46,10 +46,19 @@ export default function register(api: any) {
       },
       config: {
         listAccountIds: (cfg: Record<string, unknown>) => {
+          // Check channels.pine (standard channel config)
           const channels = cfg.channels as Record<string, unknown> | undefined;
           const pine = channels?.pine as Record<string, unknown> | undefined;
           if (pine?.accounts) return Object.keys(pine.accounts as Record<string, unknown>);
           if (pine?.access_token) return ['default'];
+
+          // Fallback: check plugins.entries.openclaw-pine.config
+          const plugins = cfg.plugins as Record<string, unknown> | undefined;
+          const entries = plugins?.entries as Record<string, unknown> | undefined;
+          const pluginEntry = entries?.['openclaw-pine'] as Record<string, unknown> | undefined;
+          const pluginConfig = pluginEntry?.config as Record<string, unknown> | undefined;
+          if (pluginConfig?.access_token) return ['default'];
+
           return [];
         },
         resolveAccount: (cfg: Record<string, unknown>, accountId?: string) => {

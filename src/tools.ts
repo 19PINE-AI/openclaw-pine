@@ -8,7 +8,7 @@
  */
 
 import { Type } from '@sinclair/typebox';
-import { PineAI } from 'pine-ai';
+import { PineAI } from 'pine-assistant';
 import type { PineGateway } from './gateway.js';
 
 export function registerTools(api: any, gateway: PineGateway): void {

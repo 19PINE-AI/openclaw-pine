@@ -9,7 +9,7 @@
  *   PINE_ACCESS_TOKEN=... PINE_USER_ID=... node negotiate-bill.mjs
  */
 
-import { PineAI, S2CEvent } from 'pine-ai';
+import { PineAI, S2CEvent } from 'pine-assistant';
 import * as readline from 'readline';
 
 const client = new PineAI({

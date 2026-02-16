@@ -5,7 +5,7 @@
  * Requires: PINE_INTEGRATION=1 PINE_ACCESS_TOKEN=... PINE_USER_ID=...
  */
 
-import { PineAI, S2CEvent } from 'pine-ai';
+import { PineAI, S2CEvent } from 'pine-assistant';
 import { PineGateway } from '../src/gateway.js';
 import { formatEventForAgent } from '../src/event-formatter.js';
 

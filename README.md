@@ -60,7 +60,7 @@ infinite loop.
 
 **Ask the human** when Pine AI needs OTP codes, PINs, security answers, scheduling confirmation, or anything not provided. Never hallucinate answers.
 
-See `skills/pine-ai/SKILL.md` for the full behavioral rules.
+See `skills/pine-assistant/SKILL.md` for the full behavioral rules.
 
 ### Example flow
 

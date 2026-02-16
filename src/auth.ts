@@ -10,7 +10,7 @@
  */
 
 import { Type } from '@sinclair/typebox';
-import { PineAI, AuthError } from 'pine-ai';
+import { PineAI, AuthError } from 'pine-assistant';
 
 // ---------------------------------------------------------------------------
 // Module-level state: stores requestToken between the request and verify steps
@@ -105,14 +105,29 @@ export function registerAuthTools(api: any): void {
         const client = new PineAI();
         const result = await client.auth.verifyCode(params.email, params.code, requestToken);
 
-        // Write credentials to openclaw.json
+        // Write credentials to openclaw.json — both locations:
+        //  1. channels.pine (where the channel config resolution looks)
+        //  2. plugins.entries.openclaw-pine.config (for plugin entry consistency)
         const cfg = api.runtime.config.loadConfig();
+
+        const cfgChannels = (cfg.channels ?? {}) as Record<string, any>;
+        const pineChannel = (cfgChannels.pine ?? {}) as Record<string, any>;
+
         const plugins = (cfg.plugins ?? {}) as Record<string, any>;
         const entries = (plugins.entries ?? {}) as Record<string, any>;
         const pluginEntry = (entries['openclaw-pine'] ?? {}) as Record<string, any>;
 
         const updatedConfig = {
           ...cfg,
+          channels: {
+            ...cfgChannels,
+            pine: {
+              ...pineChannel,
+              enabled: true,
+              access_token: result.access_token,
+              user_id: result.id,
+            },
+          },
           plugins: {
             ...plugins,
             entries: {
@@ -219,16 +234,13 @@ export function registerAuthCommands(api: any): void {
             );
 
             console.log('Authentication successful!');
-            console.log('Add this to your plugin config in ~/.openclaw/openclaw.json:');
+            console.log('Add this to ~/.openclaw/openclaw.json under "channels":');
             console.log('');
-            console.log('  "plugins": {');
-            console.log('    "entries": {');
-            console.log('      "openclaw-pine": {');
-            console.log('        "config": {');
-            console.log(`          "access_token": "${result.access_token}",`);
-            console.log(`          "user_id": "${result.id}"`);
-            console.log('        }');
-            console.log('      }');
+            console.log('  "channels": {');
+            console.log('    "pine": {');
+            console.log('      "enabled": true,');
+            console.log(`      "access_token": "${result.access_token}",`);
+            console.log(`      "user_id": "${result.id}"`);
             console.log('    }');
             console.log('  }');
             console.log('');

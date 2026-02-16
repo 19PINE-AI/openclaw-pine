@@ -30,7 +30,7 @@
   "keywords": [
     "openclaw",
     "plugin",
-    "pine-ai",
+    "pine-assistant",
     "customer-service",
     "channel"
   ],
@@ -49,7 +49,7 @@
   },
   "dependencies": {
     "@sinclair/typebox": "^0.32.0",
-    "pine-ai": "^0.1.0"
+    "pine-assistant": "^0.1.0"
   },
   "devDependencies": {
     "@types/node": "^25.2.3",

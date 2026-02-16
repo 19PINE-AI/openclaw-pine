@@ -1,6 +1,7 @@
 ---
 name: pine-assistant-auth
 description: Set up or refresh Pine Assistant authentication via the built-in auth tools.
+tools: [pine_auth_request, pine_auth_verify]
 metadata:
   { "openclaw": { "emoji": "🔑" } }
 ---
@@ -12,11 +13,13 @@ metadata:
 Use this skill when **any** of these are true:
 
 - The user asks to set up Pine Assistant, configure Pine, or authenticate
+- A Pine Assistant tool returns **"Pine Assistant not connected"** — this means the channel is not authenticated
 - A Pine Assistant tool invocation returns "not authenticated" or credentials are missing
 - A Pine Assistant operation fails with `TOKEN_EXPIRED`, `UNAUTHORIZED`, or a 401 response
 - The user says their Pine Assistant token isn't working
+- `openclaw health` shows **"Pine Assistant: not configured"**
 
-Do **not** use this skill for creating sessions or starting tasks — see the `pine-ai` skill for that.
+Do **not** use this skill for creating sessions or starting tasks — see the `pine-assistant` skill for that.
 
 ## Prerequisites
 
@@ -60,7 +63,10 @@ Call the `pine_auth_verify` tool with the email and code:
 pine_auth_verify({ email: "user@example.com", code: "123456" })
 ```
 
-The tool verifies the code, saves the credentials to `~/.openclaw/openclaw.json` automatically, and returns a success message.
+The tool automatically:
+- Verifies the code with Pine AI
+- Saves credentials to `~/.openclaw/openclaw.json` (both channel config and plugin entry)
+- Enables the Pine Assistant channel
 
 **If verification fails:**
 - Invalid code — ask the user to double-check the code and try again (call `pine_auth_verify` with the corrected code).
@@ -70,19 +76,19 @@ The tool verifies the code, saves the credentials to `~/.openclaw/openclaw.json`
 
 Tell the user to restart the gateway for the new credentials to take effect:
 
-"Credentials saved! Please run this command to activate them:"
+"Authentication successful! Please restart the gateway to activate Pine Assistant:"
 
 ```
 openclaw gateway restart
 ```
 
-The gateway **must be restarted** after authentication for the new credentials to take effect.
+The gateway **must be restarted** after authentication for the new credentials to take effect. After restart, Pine Assistant will connect automatically and join active sessions.
 
 ## Token refresh
 
-Access tokens expire periodically. When a Pine Assistant operation fails with `TOKEN_EXPIRED` or a 401 error:
+Access tokens expire periodically. When a Pine Assistant operation fails with `TOKEN_EXPIRED`, a 401 error, or "Pine Assistant not connected" after a previously working setup:
 
-1. Inform the user their token has expired and needs to be refreshed
+1. Inform the user their token may have expired and needs to be refreshed
 2. Re-run this auth flow starting from step 1
 
 ## Security notes

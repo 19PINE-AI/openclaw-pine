@@ -2,7 +2,7 @@
  * Format Pine Assistant Socket.IO events into human-readable text for the OpenClaw agent.
  */
 
-import { S2CEvent, PineAI, type ChatEvent } from 'pine-ai';
+import { S2CEvent, PineAI, type ChatEvent } from 'pine-assistant';
 
 export function formatEventForAgent(event: ChatEvent, sessionId: string): string | null {
   const data = event.data as Record<string, unknown> | undefined;
