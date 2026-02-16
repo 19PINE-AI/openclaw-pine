@@ -6,9 +6,9 @@
  * changes), and routes them as inbound messages to the OpenClaw agent.
  *
  * Reply routing: The plugin tracks the real user's channel (e.g., Telegram) via the
- * session tracker (populated when Pine tools are called from a user channel). When
- * dispatching Pine events, OriginatingChannel/OriginatingTo are set to the tracked
- * user channel so the agent's auto-reply always goes to the real user — not to Pine.
+ * session tracker (populated when Pine tools are called from a user channel). When the
+ * agent's reply needs to reach the user, the deliver callback invokes the gateway's
+ * message tool via HTTP to send to the tracked channel.
  *
  * Lifecycle tools: pine_create_session, pine_task_start, pine_task_stop, pine_sessions
  * Auth tools: pine_auth_request, pine_auth_verify
@@ -22,9 +22,62 @@ import { getTrackedChannel } from './session-tracker.js';
 
 const gateway = new PineGateway();
 
+/** Resolve gateway URL and auth token from OpenClaw config. */
+function resolveGatewayAccess(cfg: Record<string, unknown>): { url: string; token: string } | null {
+  const gw = cfg.gateway as { port?: number; auth?: { token?: string } } | undefined;
+  const port = gw?.port ?? 18789;
+  const token = gw?.auth?.token ?? process.env.OPENCLAW_GATEWAY_TOKEN ?? '';
+  if (!token) return null;
+  return { url: `http://127.0.0.1:${port}`, token };
+}
+
+/**
+ * Send a message to a channel via the gateway HTTP API (tools/invoke with the message tool).
+ * This bypasses the OriginatingChannel routing (which silently fails for plugin-dispatched
+ * messages) and directly invokes the message tool through the gateway.
+ */
+async function sendViaGateway(
+  gwAccess: { url: string; token: string },
+  channel: string,
+  target: string,
+  text: string,
+  log?: { info: (msg: string) => void; error: (msg: string) => void },
+): Promise<boolean> {
+  try {
+    const resp = await fetch(`${gwAccess.url}/tools/invoke`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${gwAccess.token}`,
+      },
+      body: JSON.stringify({
+        tool: 'message',
+        action: 'json',
+        args: {
+          action: 'send',
+          channel,
+          target,
+          message: text,
+        },
+        sessionKey: 'main',
+        dryRun: false,
+      }),
+    });
+    if (resp.ok) {
+      log?.info?.(`[openclaw-pine] gateway send OK: ${channel} → ${target}`);
+      return true;
+    }
+    const body = await resp.text().catch(() => '');
+    log?.error?.(`[openclaw-pine] gateway send failed (${resp.status}): ${body.slice(0, 200)}`);
+    return false;
+  } catch (err) {
+    log?.error?.(`[openclaw-pine] gateway send error: ${(err as Error).message}`);
+    return false;
+  }
+}
+
 export default function register(api: any) {
   // Capture plugin runtime API — reply/routing live under api.runtime.channel.
-  // This is NOT the same as ctx.runtime passed to startAccount (which is RuntimeEnv).
   const channelRuntime = api.runtime?.channel as {
     reply: {
       finalizeInboundContext: (...args: unknown[]) => Record<string, unknown>;
@@ -64,13 +117,11 @@ export default function register(api: any) {
       },
       config: {
         listAccountIds: (cfg: Record<string, unknown>) => {
-          // Check channels['openclaw-pine'] (standard channel config)
           const channels = cfg.channels as Record<string, unknown> | undefined;
           const chCfg = channels?.['openclaw-pine'] as Record<string, unknown> | undefined;
           if (chCfg?.accounts) return Object.keys(chCfg.accounts as Record<string, unknown>);
           if (chCfg?.access_token) return ['default'];
 
-          // Fallback: check plugins.entries.openclaw-pine.config
           const plugins = cfg.plugins as Record<string, unknown> | undefined;
           const entries = plugins?.entries as Record<string, unknown> | undefined;
           const pluginEntry = entries?.['openclaw-pine'] as Record<string, unknown> | undefined;
@@ -98,13 +149,14 @@ export default function register(api: any) {
           log?: { info: (msg: string) => void; error: (msg: string) => void };
         }) => {
           const config = ctx.account;
+          const gwAccess = resolveGatewayAccess(ctx.cfg);
 
           /**
            * dispatchToAgent: route inbound Pine events to the OpenClaw agent.
            *
-           * Looks up the real user's channel from the session tracker and sets
-           * OriginatingChannel/OriginatingTo so the agent's auto-reply goes to
-           * the user (e.g., Telegram), not back to Pine.
+           * Looks up the real user's channel from the session tracker. The agent's
+           * text reply is delivered via the deliver callback, which uses the gateway
+           * HTTP API to send to the user's channel (e.g., Telegram).
            */
           const dispatchToAgent = async (sessionKey: string, text: string) => {
             ctx.log?.info?.(`[openclaw-pine] dispatchToAgent: sessionKey=${sessionKey}, text=${text.slice(0, 120)}`);
@@ -131,7 +183,7 @@ export default function register(api: any) {
               // store's lastTo with the Pine session key.
               const toField = tracked?.to || sessionKey;
 
-              const inboundFields: Record<string, unknown> = {
+              const ctxPayload = channelRuntime.reply.finalizeInboundContext({
                 Body: text,
                 BodyForAgent: text,
                 RawBody: text,
@@ -146,28 +198,27 @@ export default function register(api: any) {
                 Provider: 'openclaw-pine',
                 Surface: 'openclaw-pine',
                 MessageSid: `openclaw-pine-${Date.now()}`,
-                // Rewrite originating source to the real user channel so
-                // auto-reply goes to the user, not back to Pine.
-                ...(tracked?.channel && tracked?.to ? {
-                  OriginatingChannel: tracked.channel,
-                  OriginatingTo: tracked.to,
-                } : {}),
-              };
-
-              const ctxPayload = channelRuntime.reply.finalizeInboundContext(inboundFields);
-
-              // Log what finalizeInboundContext preserved — check if OriginatingChannel survived
-              ctx.log?.info?.(`[openclaw-pine] finalized context: OriginatingChannel=${ctxPayload.OriginatingChannel ?? '(none)'} OriginatingTo=${ctxPayload.OriginatingTo ?? '(none)'} SessionKey=${ctxPayload.SessionKey ?? '(none)'} Surface=${ctxPayload.Surface ?? '(none)'}`);
+                // No OriginatingChannel — delivery is handled by the deliver callback
+                // via the gateway HTTP API, which is more reliable than routeReply.
+              });
 
               await channelRuntime.reply.dispatchReplyWithBufferedBlockDispatcher({
                 ctx: ctxPayload,
                 cfg: ctx.cfg,
                 dispatcherOptions: {
-                  // Fallback deliver: called when OriginatingChannel routing is not
-                  // available or not used. Also serves as fallback.
                   deliver: async (payload: { text?: string }) => {
-                    if (payload.text) {
-                      ctx.log?.info?.(`[openclaw-pine] deliver callback called: text=${payload.text.slice(0, 100)}`);
+                    if (!payload.text) return;
+
+                    // Send the agent's reply to the user's tracked channel via
+                    // the gateway HTTP API (message tool).
+                    if (tracked?.channel && tracked?.to && gwAccess) {
+                      // Strip channel prefix from target (e.g., "telegram:184718053" → "184718053")
+                      const target = tracked.to.replace(/^[^:]+:/, '');
+                      ctx.log?.info?.(`[openclaw-pine] delivering to user: ${tracked.channel}:${target} text=${payload.text.slice(0, 80)}`);
+                      await sendViaGateway(gwAccess, tracked.channel, target, payload.text, ctx.log);
+                    } else {
+                      // Fallback: send to Pine
+                      ctx.log?.info?.(`[openclaw-pine] fallback deliver to Pine: text=${payload.text.slice(0, 80)}`);
                       gateway.sendMessage(sessionId, payload.text);
                     }
                   },
@@ -192,7 +243,6 @@ export default function register(api: any) {
       outbound: {
         deliveryMode: 'direct' as const,
         sendText: async (ctx: { to: string; text: string }) => {
-          // 'to' is the session key like "openclaw-pine:12345"
           const sessionId = ctx.to.replace(/^openclaw-pine:/, '');
           await gateway.sendMessage(sessionId, ctx.text);
           return { ok: true };
@@ -201,7 +251,6 @@ export default function register(api: any) {
           const sessionId = ctx.to.replace(/^openclaw-pine:/, '');
           const payload = ctx.payload as { type?: string; data?: Record<string, unknown>; attachments?: unknown[] } | undefined;
 
-          // Try to parse JSON from text for form responses
           if (ctx.text.startsWith('{')) {
             try {
               const formData = JSON.parse(ctx.text);
