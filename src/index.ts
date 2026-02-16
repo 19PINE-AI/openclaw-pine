@@ -131,7 +131,7 @@ export default function register(api: any) {
               // store's lastTo with the Pine session key.
               const toField = tracked?.to || sessionKey;
 
-              const ctxPayload = channelRuntime.reply.finalizeInboundContext({
+              const inboundFields: Record<string, unknown> = {
                 Body: text,
                 BodyForAgent: text,
                 RawBody: text,
@@ -152,17 +152,22 @@ export default function register(api: any) {
                   OriginatingChannel: tracked.channel,
                   OriginatingTo: tracked.to,
                 } : {}),
-              });
+              };
+
+              const ctxPayload = channelRuntime.reply.finalizeInboundContext(inboundFields);
+
+              // Log what finalizeInboundContext preserved — check if OriginatingChannel survived
+              ctx.log?.info?.(`[openclaw-pine] finalized context: OriginatingChannel=${ctxPayload.OriginatingChannel ?? '(none)'} OriginatingTo=${ctxPayload.OriginatingTo ?? '(none)'} SessionKey=${ctxPayload.SessionKey ?? '(none)'} Surface=${ctxPayload.Surface ?? '(none)'}`);
 
               await channelRuntime.reply.dispatchReplyWithBufferedBlockDispatcher({
                 ctx: ctxPayload,
                 cfg: ctx.cfg,
                 dispatcherOptions: {
-                  // Fallback deliver: used when OriginatingChannel routing is not
-                  // available (no tracked channel). Sends to Pine as last resort.
+                  // Fallback deliver: called when OriginatingChannel routing is not
+                  // available or not used. Also serves as fallback.
                   deliver: async (payload: { text?: string }) => {
                     if (payload.text) {
-                      ctx.log?.info?.('[openclaw-pine] fallback deliver to Pine (no tracked user channel)');
+                      ctx.log?.info?.(`[openclaw-pine] deliver callback called: text=${payload.text.slice(0, 100)}`);
                       gateway.sendMessage(sessionId, payload.text);
                     }
                   },

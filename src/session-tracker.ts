@@ -1,11 +1,13 @@
 /**
  * Session tracker — maps Pine session IDs to the user's originating channel context.
  *
+ * Persisted to a JSON file so the mapping survives gateway restarts.
  * Populated when Pine tools are called from a real user channel (e.g., Telegram).
  * Consumed when Pine events arrive and need to be dispatched with channel metadata.
  */
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 export type UserChannelContext = {
   /** User's OpenClaw session key (e.g., "agent:main:main"). */
@@ -20,26 +22,54 @@ export type UserChannelContext = {
   threadId?: string | number;
 };
 
-const sessionMap = new Map<string, UserChannelContext>();
+type StoreData = Record<string, UserChannelContext>;
+
+const STORE_PATH = `${process.env.HOME ?? '/tmp'}/.openclaw/pine-session-channels.json`;
+
+/** Read the entire store from disk. */
+function loadStore(): StoreData {
+  try {
+    return JSON.parse(readFileSync(STORE_PATH, 'utf-8')) as StoreData;
+  } catch {
+    return {};
+  }
+}
+
+/** Write the entire store to disk. */
+function saveStore(data: StoreData): void {
+  try {
+    mkdirSync(dirname(STORE_PATH), { recursive: true });
+    writeFileSync(STORE_PATH, JSON.stringify(data, null, 2));
+  } catch {
+    // best effort
+  }
+}
 
 /** Record the user's channel context for a Pine session. */
 export function trackSession(pineSessionId: string, ctx: UserChannelContext): void {
-  sessionMap.set(pineSessionId, ctx);
+  const store = loadStore();
+  store[pineSessionId] = ctx;
+  saveStore(store);
 }
 
 /** Look up the tracked user channel context for a Pine session. */
 export function getTrackedChannel(pineSessionId: string): UserChannelContext | undefined {
-  return sessionMap.get(pineSessionId);
+  const store = loadStore();
+  return store[pineSessionId];
 }
 
 /** Remove tracking for a Pine session (e.g., on task completion). */
 export function removeSession(pineSessionId: string): void {
-  sessionMap.delete(pineSessionId);
+  const store = loadStore();
+  if (pineSessionId in store) {
+    delete store[pineSessionId];
+    saveStore(store);
+  }
 }
 
 /** Clear all tracked sessions (e.g., on gateway stop). */
 export function clearAllSessions(): void {
-  sessionMap.clear();
+  saveStore({});
 }
 
 /**
