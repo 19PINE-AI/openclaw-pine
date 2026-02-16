@@ -133,10 +133,19 @@ export class PineGateway {
             continue;
           }
 
-          // Actionable event: format and dispatch (without background activity prefix).
-          // Previously we prepended accumulated work logs as [Background activity],
-          // but the agent was treating the entire message as "stay silent" when it saw
-          // that prefix, even when the actionable event (like a form) followed it.
+          // Suppress task_ready state — don't dispatch it to the agent.
+          // The billing event (SESSION_TASK_READY or SESSION_REWARD) follows within
+          // seconds and is the one the agent should act on. Dispatching task_ready
+          // causes the agent to call pine_task_start prematurely.
+          if (event.type === S2CEvent.SESSION_STATE) {
+            const stateContent = (event.data as Record<string, unknown>)?.content as string;
+            if (stateContent === 'task_ready') {
+              ctx.log?.info?.(`[openclaw-pine] suppressing task_ready state for ${sessionId} (waiting for billing event)`);
+              continue;
+            }
+          }
+
+          // Actionable event: format and dispatch.
           const text = formatEventForAgent(event, sessionId);
           if (text) {
             this.workLogBuffer.delete(sessionId);

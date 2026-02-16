@@ -28,8 +28,8 @@ You are the bridge between **two channels**:
   **To talk to Pine = use pine_send_message tool.**
 - When Pine sends a form: relay the questions to the user (your reply goes to them
   automatically), wait for their answer, then submit the form JSON via `pine_send_message`.
-- **Do NOT** include Pine internal details (`[Background activity]`, work log steps) in
-  messages to the user. Only relay questions that need answers, payment info, and results.
+- **Do NOT** include Pine internal details (work log steps, thinking status) in messages
+  to the user. Only relay questions that need answers, payment info, and results.
 
 ## When to use Pine Assistant
 
@@ -67,9 +67,8 @@ All Pine events (text, forms, state changes) arrive as **inbound messages on the
 openclaw-pine channel** — they appear in your conversation automatically, just like a Telegram
 message would. You do NOT need to poll or call any tool to receive them.
 
-Work logs and background progress are accumulated silently by the plugin and prepended as
-`[Background activity]` context on the next actionable event. You don't receive a message for
-every work log — only when something needs your attention.
+Work logs, thinking steps, and background progress are silently filtered by the plugin.
+You only receive actionable events that need your attention.
 
 ## The Complete Flow
 
@@ -85,75 +84,84 @@ every work log — only when something needs your attention.
 
 Pine will research the request and ask for details. You will receive:
 - **Text responses** asking questions — answer if you can, ask user if you can't
-- **Forms** requesting specific information — fill what you know, ask user for the rest
+- **Forms** requesting specific information — relay to the user, wait for answers, then submit
 
-Pine may send **multiple rounds** of questions/forms. Fill what you know, ask the user
-for what you don't. **Do NOT try to start the task during this phase** — Pine is still
-gathering information.
+Pine may send **multiple rounds** of questions/forms. Ask the user for what you don't know.
+**Do NOT try to start the task during this phase** — Pine is still gathering information.
 
 **Real example**: User says "Negotiate my Comcast bill". Pine will:
-- Research deals and plan a strategy (you see this as `[Background activity]`)
+- Research deals and plan a strategy (filtered silently by the plugin)
 - Send a form: Full Name on Account, Service Address, Phone Number, Current Plan, etc.
-- You fill what you know, ask the user for the rest
+- You relay the form to the user, fill what you know, ask for the rest
 - Pine may send more questions — keep answering
 
-### Phase 3: Task Becomes Ready (wait for billing event)
+### Phase 3: Billing Event (determines how the task starts)
 
-After Pine has enough information, two events arrive in sequence:
+After Pine has enough information, you will receive ONE of these billing events.
+The plugin suppresses the internal `task_ready` state change — you will only see
+the billing event itself:
 
-1. **`[Session state: task_ready]`** — Pine has everything it needs.
-2. **Then ONE of these billing events** (they are mutually exclusive):
-   - **`[Payment] No payment needed`** — free tier or subscription. Call `pine_task_start`.
-   - **`[Payment completed]`** — user already paid. Call `pine_task_start`.
-   - **`[Payment required]`** — a detailed billing summary. **Relay the full details to the
-     user**: current bill, potential savings, pre-authorized amount, and the payment URL.
-     For percentage-based billing, explain that Pine only charges if it saves money.
-     The user must review and confirm payment at the URL (or upgrade to Pine Pro).
-     Do NOT call `pine_task_start` yet. When payment succeeds, a `[Payment completed]`
-     event will arrive — then call `pine_task_start`.
-   - **`[Task auto-started]`** — metered credits confirmed, backend already started the
-     task. Do **NOT** call `pine_task_start` (it's already running).
-   - **`[Credits insufficient]`** — tell the user to add credits at the URL.
+- **`[Payment] No payment needed`** — free tier or subscription. Call `pine_task_start`.
+- **`[Payment completed]`** — user already paid. Call `pine_task_start`.
+- **`[Payment required]`** — a detailed billing summary. **Relay the full details to the
+  user**: current bill, potential savings, pre-authorized amount, and the payment URL.
+  For percentage-based billing, explain that Pine only charges if it saves money.
+  The user must review and confirm payment at the URL (or upgrade to Pine Pro).
+  Do NOT call `pine_task_start` yet. When payment succeeds, a `[Payment completed]`
+  event will arrive — then call `pine_task_start`.
+- **`[Task auto-started]`** — metered credits confirmed, backend already started the
+  task. Do **NOT** call `pine_task_start` (it's already running). Tell the user
+  the task has started.
+- **`[Credits insufficient]`** — tell the user to add credits at the URL.
 
-**Do NOT call `pine_task_start` until you receive the billing event.**
-The `[Session state: task_ready]` alone is not enough — wait for payment confirmation.
+**Only call `pine_task_start` after `[Payment] No payment needed` or `[Payment completed]`.**
+**Never call it on `[Task auto-started]` — the task is already running.**
 
 ### Phase 4: Task Execution (events continue automatically)
 
-3. Call `pine_task_start` only when you see `[Payment] No payment needed` or `[Payment completed]`.
-4. Pine continues sending events during execution:
-   - **Three-party call requests**: Tell the user to answer their phone.
-   - **Interactive auth (OTP)**: Ask the user for the code and relay it.
-   - **Scheduling confirmation**: The user must confirm availability.
-   - **Task interruption**: Pine may pause to ask follow-up questions — answer them.
-5. When done, you receive `[Task complete]` with a summary of results and savings.
+Once the task is running, Pine continues sending events that may need your attention:
+- **Three-party call requests**: Tell the user to answer their phone.
+- **Interactive auth (OTP)**: Ask the user for the code and relay it via `pine_send_message`.
+- **Scheduling confirmation**: The user must confirm availability.
+- **Computer use intervention**: Pine is using a computer (browser) and needs the user's
+  help — e.g., CAPTCHA, 2FA on a website, or a step Pine can't automate. Tell the user
+  to open the Pine web session and take over the computer directly from there.
+- **Task interruption**: Pine may pause to ask follow-up questions — answer them.
+
+When done, you receive `[Task complete]` with a summary of results and savings.
 
 ### Phase 5: After Completion
 
-6. Share the results with the user.
-7. If Pine suggests social sharing, encourage the user: "Share your success to earn
+1. Share the results with the user.
+2. If Pine suggests social sharing, encourage the user: "Share your success to earn
    Pine credits!" Use `pine_social_share` to trigger sharing on their behalf.
 
-## Responding to Forms — ALWAYS ask the user first
+## Responding to Forms
 
-When Pine sends a form, **do NOT fill it yourself.** Relay the form to the human user first.
+When Pine sends a form (marked `[FORM — ACTION REQUIRED]`), decide whether you can fill
+it yourself or need to ask the user:
 
-### Step 1: Show the form to the user
+- **If you can confidently fill ALL fields** from information the user already provided
+  (name, address, phone, account numbers, etc.), submit the form directly via
+  `pine_send_message` without asking. Tell the user what you submitted.
+- **If ANY field is uncertain or unknown** — especially preferences, strategy choices,
+  or information the user hasn't mentioned — ALWAYS ask the user for those fields before
+  submitting.
 
-Summarize the form fields and options for the user in plain language. Include:
+### Asking the user
+
+Summarize the fields you need answers for in plain language. Include:
 - What Pine is asking and why
 - Each field name, type, and available options (for select/multi-select)
 - Your recommendation if you have one (but let the user decide)
 
-### Step 2: Wait for the user's answers
-
 Do NOT proceed until the user has answered. If they give partial answers, ask about
 the remaining fields.
 
-### Step 3: Submit the form to Pine
+### Submitting the form
 
-Once you have all answers from the user, send pure JSON to Pine — a single `{"Key": "Value"}`
-object where each key matches a field name exactly.
+Send pure JSON to Pine via `pine_send_message` — a single `{"Key": "Value"}` object
+where each key matches a field name exactly.
 
 ```json
 {"Full Name on Account": "John Doe", "Service Address": "123 Main St", "Phone Number": "+14155551234"}
@@ -165,10 +173,6 @@ Rules for form values:
 - **Multi-select / array fields**: JSON-stringify the array — `"Negotiation Flexibility": "[\"Switch providers\",\"Cancel service\"]"`
 - **Boolean fields**: `"true"` or `"false"` as strings
 
-**Exception**: You may fill factual fields you already know (name, address, phone number
-the user already provided). But for ANY preference, strategy, or choice question — always
-ask the user.
-
 ## Uploading Documents & Sending Attachments
 
 For tasks like bill disputes, the user may need to upload evidence (bills, screenshots).
@@ -178,9 +182,6 @@ For tasks like bill disputes, the user may need to upload evidence (bills, scree
    - Pass the `session_id`, a `content` message, and the `attachments` array from step 1
    - Example: upload returns `[{"id": "abc123", "name": "bill.pdf", ...}]`,
      then call `pine_send_message` with `attachments: [{"id": "abc123", "name": "bill.pdf", ...}]`
-
-Use `pine_send_message` whenever you need to include attachments. For plain text messages
-without attachments, the normal channel outbound works fine.
 
 ## Handling Unknown Events
 
@@ -192,13 +193,10 @@ human-readable.
 
 The openclaw-pine plugin **automatically filters events** before they reach you:
 
-- **Work logs, thinking steps, message status, title updates** are accumulated silently
-  in the plugin. They do NOT trigger your turn. You may see a `[Background activity]`
-  summary prepended to the next actionable event — this is **internal context for you only**.
-  Do NOT relay `[Background activity]` details to the user. Do NOT tell the user about
-  work log steps, search progress, or thinking status.
-- **Only actionable events reach you**: text messages, forms, state changes, task_ready,
-  task_finished, errors, auth confirmations, three-way calls, payment events.
+- **Work logs, thinking steps, message status, title updates, and `task_ready` state** are
+  silently filtered by the plugin. They do NOT trigger your turn and you never see them.
+- **Only actionable events reach you**: text messages, forms, billing events (payment/credits),
+  task_finished, errors, auth confirmations, three-way calls.
 
 ## CRITICAL: When to Respond vs. Stay Silent
 
@@ -207,7 +205,7 @@ Pine Assistant will acknowledge your reply, which triggers another reply from yo
 **infinite loop**.
 
 ### ASK THE HUMAN USER FIRST when:
-- Pine sends a **form** — relay the questions to the user, wait for answers, then submit
+- Pine sends a **form** with fields you can't confidently fill — ask the user for the unknown fields, then submit
 - Pine asks a **question with choices/preferences** — the user must decide, not you
 - Pine asks for a **one-time password (OTP)** or verification code
 - Pine asks for **authentication information** (PINs, security answers)
@@ -218,13 +216,12 @@ Pine Assistant will acknowledge your reply, which triggers another reply from yo
 
 ### RESPOND to Pine (without asking user) when:
 - Pine sends `[Payment] No payment needed` or `[Payment completed]` — call `pine_task_start`
-- Pine sends `[Task auto-started]` — do NOT call pine_task_start (already running), just wait
+- Pine sends `[Task auto-started]` — do NOT call `pine_task_start` (already running), tell the user the task has started
 - Pine sends **task_finished** — share results with the user
 
 ### STAY SILENT (do NOT respond to Pine or the user) when:
 - Pine sends an **acknowledgment** ("Got it!", "Working on it!", "Let me check...")
 - Any message that is purely **informational** and does not ask you to do anything
-- `[Background activity]` context — this is for your internal use only, do NOT relay it
 
 ## Important Guidelines
 
