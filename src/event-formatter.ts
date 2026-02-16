@@ -41,7 +41,13 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
 
     case S2CEvent.SESSION_TASK_READY: {
       const required = (data?.required as number) ?? 0;
-      return `[Task ready] Credits required: ${required}. Call pine_task_start to begin.`;
+      const confirmed = (data?.confirmed as boolean) ?? false;
+      if (confirmed) {
+        // Backend auto-starts the task when credits are sufficient — do NOT call pine_task_start.
+        return `[Task auto-started] Credits confirmed (${required} required). Task is starting automatically.`;
+      }
+      const url = PineAI.sessionUrl(sessionId);
+      return `[Credits insufficient] ${required} credits required. Ask the user to add credits at: ${url}`;
     }
 
     case S2CEvent.SESSION_TASK_FINISHED: {
@@ -72,11 +78,22 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
 
     case S2CEvent.SESSION_REWARD: {
       const chargeType = (data?.charge_type as string) ?? 'unknown';
+      const status = (data?.status as string) ?? '';
       const url = PineAI.sessionUrl(sessionId);
-      if (chargeType === 'subscription' || chargeType === 'free') {
-        return `[Payment] ${chargeType} — no payment needed. Call pine_task_start to begin.`;
+
+      // Free / subscription users — can start immediately
+      if (chargeType === 'free') {
+        return `[Payment] No payment needed. Call pine_task_start to begin.`;
       }
-      return `[Payment] charge_type: ${chargeType}. Pay at: ${url}`;
+      // Already paid (Stripe succeeded)
+      if (status === 'succeeded') {
+        return `[Payment completed] Payment received. Call pine_task_start to begin.`;
+      }
+      // Pending payment — user must pay first
+      const savings = (data?.estimated_savings as number) ?? 0;
+      const currency = (data?.currency_symbol as string) ?? '$';
+      const savingsHint = savings > 0 ? ` Estimated savings: ${currency}${savings}.` : '';
+      return `[Payment required] Billing type: ${chargeType}.${savingsHint} User must complete payment at: ${url}`;
     }
 
     case S2CEvent.SESSION_PAYMENT: {

@@ -181,12 +181,18 @@ export function registerTools(api: any, gateway: PineGateway): void {
   // pine_sessions
   api.registerTool({
     name: 'pine_sessions',
-    description: 'List, get, or delete Pine Assistant sessions.',
+    description: 'Manage Pine Assistant sessions: list, get details, get message history, join (subscribe to events), or delete.',
     parameters: Type.Object({
-      action: Type.Union([Type.Literal('list'), Type.Literal('get'), Type.Literal('delete')], {
-        description: 'Action to perform',
+      action: Type.Union([
+        Type.Literal('list'),
+        Type.Literal('get'),
+        Type.Literal('history'),
+        Type.Literal('join'),
+        Type.Literal('delete'),
+      ], {
+        description: 'Action: list (all sessions), get (session details), history (message history), join (subscribe to live events), delete',
       }),
-      session_id: Type.Optional(Type.String({ description: 'Session ID (for get/delete)' })),
+      session_id: Type.Optional(Type.String({ description: 'Session ID (required for get/history/join/delete)' })),
     }),
     async execute(_toolCallId: string, params: { action: string; session_id?: string }) {
       const client = gateway.getClient();
@@ -209,6 +215,30 @@ export function registerTools(api: any, gateway: PineGateway): void {
             if (!params.session_id) return errorResult('session_id required for get');
             const session = await client.sessions.get(params.session_id);
             return textResult(session);
+          }
+          case 'history': {
+            if (!params.session_id) return errorResult('session_id required for history');
+            // Join session first so we receive future events
+            await gateway.joinSession(params.session_id);
+            const history = await client.getHistory(params.session_id, {
+              max_messages: 30,
+              order: 'asc',
+            });
+            return textResult({
+              session_id: params.session_id,
+              message_count: history.messages.length,
+              messages: history.messages,
+              next_message_id: history.next_message_id,
+            });
+          }
+          case 'join': {
+            if (!params.session_id) return errorResult('session_id required for join');
+            await gateway.joinSession(params.session_id);
+            return textResult({
+              success: true,
+              session_id: params.session_id,
+              message: 'Joined session. Future events will arrive as inbound messages on the openclaw-pine channel.',
+            });
           }
           case 'delete': {
             if (!params.session_id) return errorResult('session_id required for delete');

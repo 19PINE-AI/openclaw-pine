@@ -26,19 +26,29 @@ If any Pine Assistant tool returns **"Pine Assistant not connected"**, it means 
 authenticated yet. Follow the `pine-assistant-auth` skill to set up authentication first, then
 come back here.
 
+## Resuming / following up on an existing session
+
+If the user mentions an existing Pine session, or you need to follow up on a previous task:
+
+1. Call `pine_sessions({ action: "list" })` to find the session.
+2. Call `pine_sessions({ action: "history", session_id: "..." })` to fetch message history
+   and automatically join the session for live events.
+3. Read the history to understand the current state, then continue from where it left off.
+
+The `history` action also joins the session, so future events will arrive automatically.
+You can also call `pine_sessions({ action: "join", session_id: "..." })` to subscribe to
+events without fetching history.
+
 ## How Events Flow (autonomous — no polling needed)
 
 The openclaw-pine plugin maintains a **persistent Socket.IO connection** to Pine Assistant.
-All Pine events (text, forms, work logs, state changes) arrive as **inbound messages on the
+All Pine events (text, forms, state changes) arrive as **inbound messages on the
 openclaw-pine channel** — they appear in your conversation automatically, just like a Telegram
 message would. You do NOT need to poll or call any tool to receive them.
 
-**Do NOT give control back to the user after creating a session.** Once you create a session
-and send the initial request, Pine events will stream in. Handle them autonomously:
-- Fill forms with information you already know
-- Ask the user ONLY for information you don't have
-- Start the task when it's ready
-- Relay results when the task finishes
+Work logs and background progress are accumulated silently by the plugin and prepended as
+`[Background activity]` context on the next actionable event. You don't receive a message for
+every work log — only when something needs your attention.
 
 ## The Complete Flow
 
@@ -46,47 +56,59 @@ and send the initial request, Pine events will stream in. Handle them autonomous
 
 1. Call `pine_create_session` to start a new session.
 2. Send the user's request as a message through the Pine Assistant channel.
-3. Tell the user the session link and that you'll handle things from here.
-4. **Do NOT ask "want me to start?" or hand back control.** Continue autonomously.
+3. Tell the user the session link so they can follow along.
+4. **Do NOT ask "want me to start?" or hand back control.** Continue handling Pine events
+   autonomously as they arrive.
 
 ### Phase 2: Information Gathering (events arrive automatically)
 
-5. Pine events will arrive as inbound messages on this channel. You will receive:
-   - **Work logs** (researching, planning) — acknowledge silently, do NOT respond to Pine
-   - **Text responses** asking questions — answer if you can, ask user if you can't
-   - **Forms** requesting specific information — fill what you know, ask user for the rest
-6. If Pine Assistant sends a form, respond with JSON matching the field names.
-7. Pine Assistant may send **multiple rounds** of questions/forms. Answer what you know,
-   ask the user for what you don't.
+Pine will research the request and ask for details. You will receive:
+- **Text responses** asking questions — answer if you can, ask user if you can't
+- **Forms** requesting specific information — fill what you know, ask user for the rest
 
-**Real example**: User says "Negotiate my Comcast bill". Pine Assistant will:
-- Show work logs: "Think and plan solutions", "Research current Comcast deals"
-- Send a form with fields like: Full Name on Account, Service Address, Phone Number,
-  Current Internet Plan Speed, Negotiation Flexibility
+Pine may send **multiple rounds** of questions/forms. Fill what you know, ask the user
+for what you don't. **Do NOT try to start the task during this phase** — Pine is still
+gathering information.
+
+**Real example**: User says "Negotiate my Comcast bill". Pine will:
+- Research deals and plan a strategy (you see this as `[Background activity]`)
+- Send a form: Full Name on Account, Service Address, Phone Number, Current Plan, etc.
 - You fill what you know, ask the user for the rest
+- Pine may send more questions — keep answering
 
-### Phase 3: Task Execution (events continue automatically)
+### Phase 3: Task Becomes Ready (wait for billing event)
 
-8. When Pine Assistant has enough info, you receive `[Session state: task_ready]`.
-9. You may receive a `[Payment]` event. If `charge_type` is `subscription` or `free`,
-   proceed. Otherwise, tell the user to pay at `https://www.19pine.ai/app/chat/{session_id}`.
-10. Call `pine_task_start` **immediately** — do not ask for permission.
-11. Pine Assistant continues sending events during execution:
-   - **Work logs**: "Calling Comcast...", "Connected to representative", "Negotiating..."
-   - **Three-party call requests**: Pine Assistant may ask the user to join a call for identity
-     verification. Tell the user to answer their phone.
-   - **Interactive auth (OTP)**: Pine Assistant may need a verification code sent to the user's
-     phone. Ask the user for the code and relay it.
-   - **Scheduling confirmation**: Pine Assistant may propose a call time and ask for confirmation
-     before proceeding.
-   - **Task interruption**: Pine Assistant may pause to ask follow-up questions. Answer them.
-12. When done, you receive `[Task complete]` with a summary of results and savings.
+After Pine has enough information, two events arrive in sequence:
 
-### Phase 3: After Completion
+1. **`[Session state: task_ready]`** — Pine has everything it needs.
+2. **Then ONE of these billing events** (they are mutually exclusive):
+   - **`[Payment] No payment needed`** — free tier or subscription. Call `pine_task_start`.
+   - **`[Payment completed]`** — user already paid. Call `pine_task_start`.
+   - **`[Payment required]`** with a pay URL — tell the user to pay at the URL. Do NOT
+     call `pine_task_start` yet. When payment succeeds, a `[Payment completed]` event
+     will arrive — then call `pine_task_start`.
+   - **`[Task auto-started]`** — metered credits confirmed, backend already started the
+     task. Do **NOT** call `pine_task_start` (it's already running).
+   - **`[Credits insufficient]`** — tell the user to add credits at the URL.
 
-11. Share the results with the user.
-12. If Pine Assistant suggests social sharing, encourage the user: "Share your success to earn
-    Pine credits!" Use `pine_social_share` to trigger sharing on their behalf.
+**Do NOT call `pine_task_start` until you receive the billing event.**
+The `[Session state: task_ready]` alone is not enough — wait for payment confirmation.
+
+### Phase 4: Task Execution (events continue automatically)
+
+3. Call `pine_task_start` only when you see `[Payment] No payment needed` or `[Payment completed]`.
+4. Pine continues sending events during execution:
+   - **Three-party call requests**: Tell the user to answer their phone.
+   - **Interactive auth (OTP)**: Ask the user for the code and relay it.
+   - **Scheduling confirmation**: The user must confirm availability.
+   - **Task interruption**: Pine may pause to ask follow-up questions — answer them.
+5. When done, you receive `[Task complete]` with a summary of results and savings.
+
+### Phase 5: After Completion
+
+6. Share the results with the user.
+7. If Pine suggests social sharing, encourage the user: "Share your success to earn
+   Pine credits!" Use `pine_social_share` to trigger sharing on their behalf.
 
 ## Responding to Forms
 
@@ -146,8 +168,9 @@ Pine Assistant will acknowledge your reply, which triggers another reply from yo
 ### RESPOND (to Pine) when:
 - Pine sends a **form** — reply with ONLY a JSON object matching the form fields
 - Pine asks a **specific question** you can answer confidently
-- Pine sends **task_ready** — call `pine_task_start` immediately
+- Pine sends `[Payment] No payment needed` or `[Payment completed]` — call `pine_task_start`
 - Pine sends **task_finished** — share results with the user
+- Pine sends `[Task auto-started]` — do NOT call pine_task_start (already running), just wait
 
 ### STAY SILENT (to Pine) when:
 - Pine sends an **acknowledgment** ("Got it!", "Working on it!", "Let me check...")
