@@ -30,7 +30,7 @@ async function main() {
   console.log('> Sending call request...\n');
   for await (const event of client.chat(
     session.id,
-    'Please call my wife Jiaying at +14259613071 to tell her I have an urgent business meeting and will not be back home for dinner tonight. I will be back home at 11PM. Please be polite and apologetic.',
+    'Please call my partner at +15559876543 to let them know I have an urgent meeting and will be home late tonight, around 11PM. Please be polite and apologetic.',
   )) {
     handleEvent(event);
   }

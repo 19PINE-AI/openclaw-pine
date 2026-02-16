@@ -24,10 +24,10 @@ function prompt(q) {
 
 // Known form field values — fill what you know, leave rest empty
 const KNOWN_FIELDS = {
-  'Full Name on Account': 'Bojie Li',
-  'Service Address': '1054 Jason Pl, Diamond Bar, CA 91765',
-  'Phone Number on Account': '+14255353390',
-  'Email Address on Account': 'bojieli@gmail.com',
+  'Full Name on Account': 'Jane Smith',
+  'Service Address': '123 Main St, Anytown, CA 90210',
+  'Phone Number on Account': '+15551234567',
+  'Email Address on Account': 'jane.smith@example.com',
 };
 
 async function main() {

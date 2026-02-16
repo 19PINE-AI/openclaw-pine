@@ -9,7 +9,7 @@ This package uses **npm trusted publishing** (OIDC) — no npm tokens are stored
 1. Go to <https://www.npmjs.com/package/openclaw-pine/access> (create the package first with `npm publish --access public` if it doesn't exist yet).
 2. Under **Trusted Publishers**, click **Add trusted publisher**.
 3. Fill in:
-   - **Owner:** `RunVid`
+   - **Owner:** `pineai`
    - **Repository:** `openclaw-pine`
    - **Workflow filename:** `publish.yml`
 4. Save.
