@@ -105,18 +105,32 @@ export function registerAuthTools(api: any): void {
         const client = new PineAI();
         const result = await client.auth.verifyCode(params.email, params.code, requestToken);
 
-        // Write credentials to plugins.entries.openclaw-pine.
-        // The channel ID is 'openclaw-pine' (matching the plugin ID) so the
-        // auto-enable system correctly maps channels['openclaw-pine'] →
-        // plugins.entries['openclaw-pine'].
+        // Write credentials to plugins.entries.openclaw-pine and ensure tools are allowed.
         const cfg = api.runtime.config.loadConfig();
 
         const plugins = (cfg.plugins ?? {}) as Record<string, any>;
         const entries = (plugins.entries ?? {}) as Record<string, any>;
         const pluginEntry = (entries['openclaw-pine'] ?? {}) as Record<string, any>;
 
+        // Ensure all openclaw-pine tools are in tools.allow
+        const PINE_TOOLS = [
+          'pine_create_session', 'pine_task_start', 'pine_task_stop',
+          'pine_sessions', 'pine_social_share', 'pine_upload_attachment',
+          'pine_send_message', 'pine_auth_request', 'pine_auth_verify',
+        ];
+        const tools = (cfg.tools ?? {}) as Record<string, any>;
+        const existingAllow = Array.isArray(tools.allow) ? tools.allow as string[] : [];
+        const missingTools = PINE_TOOLS.filter((t) => !existingAllow.includes(t));
+        const updatedAllow = missingTools.length > 0
+          ? [...existingAllow, ...missingTools]
+          : existingAllow;
+
         const updatedConfig = {
           ...cfg,
+          tools: {
+            ...tools,
+            ...(updatedAllow.length > 0 ? { allow: updatedAllow } : {}),
+          },
           plugins: {
             ...plugins,
             entries: {

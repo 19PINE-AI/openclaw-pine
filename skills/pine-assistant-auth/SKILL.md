@@ -67,6 +67,7 @@ The tool automatically:
 - Verifies the code with Pine AI
 - Saves credentials to `~/.openclaw/openclaw.json` under `plugins.entries.openclaw-pine`
 - Sets `enabled: true` on the plugin entry — no need for `openclaw doctor --fix`
+- Adds all Pine tools to `tools.allow` so they are available to the agent
 
 **If verification fails:**
 - Invalid code — ask the user to double-check the code and try again (call `pine_auth_verify` with the corrected code).
