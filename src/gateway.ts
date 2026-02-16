@@ -48,6 +48,8 @@ export class PineGateway {
   private workLogBuffer = new Map<string, string[]>();
   /** Store the gateway context for later use (joining new sessions from tools). */
   private gatewayCtx: GatewayContext | null = null;
+  /** Dedup set for notification-fetched messages to avoid double dispatch. */
+  private dispatchedNotifs = new Set<string>();
 
   async start(ctx: GatewayContext): Promise<void> {
     const { config, abortSignal, log } = ctx;
@@ -145,6 +147,49 @@ export class PineGateway {
             }
           }
 
+          // Handle notification:new_message — the Socket.IO stream sometimes
+          // misses actual session:text / session:three_way_call events, but Pine
+          // still sends a notification. Fetch the message content and dispatch it.
+          const eventType = event.type as string;
+          if (eventType === 'notification:new_message') {
+            const notifMessageId = (rawData?.message_id as string) ?? event.messageId ?? '';
+            const notifRole = (rawData?.role as string) ?? '';
+            if (notifRole === 'agent' && notifMessageId && this.client) {
+              ctx.log?.info?.(`[openclaw-pine] notification:new_message for ${sessionId}, fetching messageId=${notifMessageId}`);
+              try {
+                const history = await this.client.getHistory(sessionId, { max_messages: 5, order: 'desc' });
+                for (const msg of history.messages) {
+                  const msgId = (msg as Record<string, unknown>).message_id as string | undefined
+                    ?? ((msg as Record<string, unknown>).metadata as Record<string, unknown>)?.message_id as string | undefined;
+                  const payload = (msg as Record<string, unknown>).payload as Record<string, unknown> | undefined;
+                  const msgType = payload?.type as string ?? (msg as Record<string, unknown>).type as string ?? '';
+                  const content = payload?.data as Record<string, unknown> | undefined;
+
+                  // Only dispatch text and three-way call messages we haven't seen
+                  if (
+                    (msgType === 'session:text' || msgType === 'session:three_way_call') &&
+                    content?.content &&
+                    typeof content.content === 'string'
+                  ) {
+                    const dedupKey = `notif:${sessionId}:${msgId ?? notifMessageId}`;
+                    if (!this.dispatchedNotifs.has(dedupKey)) {
+                      this.dispatchedNotifs.add(dedupKey);
+                      const dispatchText = msgType === 'session:three_way_call'
+                        ? `[Three-way call] ${content.content} ${content.caller_id_number ? `Caller: ${content.caller_id_number}.` : ''} Answer your phone.`
+                        : content.content;
+                      ctx.log?.info?.(`[openclaw-pine] dispatching from notification: type=${msgType} text=${dispatchText.slice(0, 100)}`);
+                      await ctx.dispatchToAgent(sessionKey, dispatchText);
+                    }
+                    break;
+                  }
+                }
+              } catch (err) {
+                ctx.log?.info?.(`[openclaw-pine] notification fetch failed: ${(err as Error).message}`);
+              }
+            }
+            continue;
+          }
+
           // Actionable event: format and dispatch.
           const text = formatEventForAgent(event, sessionId);
           if (text) {
@@ -204,6 +249,7 @@ export class PineGateway {
     this.activeSessions.clear();
     this.lastFormMessageId.clear();
     this.workLogBuffer.clear();
+    this.dispatchedNotifs.clear();
     clearAllSessions();
     this.client?.disconnect();
     this.client = null;

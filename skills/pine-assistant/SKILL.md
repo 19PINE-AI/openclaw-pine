@@ -119,14 +119,18 @@ the billing event itself:
 
 ### Phase 4: Task Execution (events continue automatically)
 
-Once the task is running, Pine continues sending events that may need your attention:
-- **Three-party call requests**: Tell the user to answer their phone.
+Once the task is running, Pine continues sending events. **Relay ALL important updates
+to the user** — during task execution, the user needs to know what's happening:
+- **Three-party call requests**: URGENT. Tell the user to answer their phone immediately.
+  Include the caller ID number so they know which call to pick up.
 - **Interactive auth (OTP)**: Ask the user for the code and relay it via `pine_send_message`.
 - **Scheduling confirmation**: The user must confirm availability.
 - **Computer use intervention**: Pine is using a computer (browser) and needs the user's
   help — e.g., CAPTCHA, 2FA on a website, or a step Pine can't automate. Tell the user
   to open the Pine web session and take over the computer directly from there.
 - **Task interruption**: Pine may pause to ask follow-up questions — answer them.
+- **Status updates from Pine** (e.g., "I'm on the line with Bank of America", "calling
+  you now", "went to voicemail"): Relay these to the user so they know what's going on.
 
 When done, you receive `[Task complete]` with a summary of results and savings.
 
