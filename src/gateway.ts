@@ -30,8 +30,9 @@ export interface GatewayContext {
  * it returns null for events that should be fully ignored.
  */
 const SILENT_EVENT_TYPES: Set<string> = new Set([
-  // Work log & thinking — background progress
-  S2CEvent.SESSION_WORK_LOG_PART,
+  // Work log & thinking — background progress (not dispatched)
+  // Note: SESSION_WORK_LOG_PART is handled separately above — dispatched when
+  // it contains user-facing text, silenced when empty.
   S2CEvent.SESSION_WORK_LOG,
   S2CEvent.SESSION_THINKING,
   S2CEvent.SESSION_TASK_PROCESSING,
@@ -122,16 +123,20 @@ export class PineGateway {
             this.lastFormMessageId.set(sessionId, event.messageId);
           }
 
-          // Silent events: accumulate as context, don't dispatch
-          if (SILENT_EVENT_TYPES.has(event.type)) {
-            const snippet = formatEventForAgent(event, sessionId);
-            if (snippet) {
-              const buf = this.workLogBuffer.get(sessionId) ?? [];
-              buf.push(snippet);
-              // Keep only the last 20 entries to bound memory
-              if (buf.length > 20) buf.splice(0, buf.length - 20);
-              this.workLogBuffer.set(sessionId, buf);
+          // work_log_part with substantive text → dispatch as user-facing update.
+          // Pine sends important status messages ("I'm calling now", "message delivered")
+          // as work_log_part events, not session:text. Only dispatch if text is non-empty.
+          if (event.type === S2CEvent.SESSION_WORK_LOG_PART) {
+            const partText = ((rawData?.text as string) ?? '').trim();
+            if (partText.length > 0) {
+              ctx.log?.info?.(`[openclaw-pine] work_log_part with text for ${sessionId}: ${partText.slice(0, 100)}`);
+              await ctx.dispatchToAgent(sessionKey, partText);
             }
+            continue;
+          }
+
+          // Silent events: don't dispatch
+          if (SILENT_EVENT_TYPES.has(event.type)) {
             continue;
           }
 
