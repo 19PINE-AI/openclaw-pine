@@ -113,11 +113,26 @@ The `[Session state: task_ready]` alone is not enough — wait for payment confi
 7. If Pine suggests social sharing, encourage the user: "Share your success to earn
    Pine credits!" Use `pine_social_share` to trigger sharing on their behalf.
 
-## Responding to Forms
+## Responding to Forms — ALWAYS ask the user first
 
-When Pine Assistant sends a form, you MUST reply with **pure JSON** — a single `{"Key": "Value"}` object
-where each key matches a field name from the form exactly. Do NOT wrap it in markdown, do NOT
-add commentary before or after. Just the raw JSON string as your message.
+When Pine sends a form, **do NOT fill it yourself.** Relay the form to the human user first.
+
+### Step 1: Show the form to the user
+
+Summarize the form fields and options for the user in plain language. Include:
+- What Pine is asking and why
+- Each field name, type, and available options (for select/multi-select)
+- Your recommendation if you have one (but let the user decide)
+
+### Step 2: Wait for the user's answers
+
+Do NOT proceed until the user has answered. If they give partial answers, ask about
+the remaining fields.
+
+### Step 3: Submit the form to Pine
+
+Once you have all answers from the user, send pure JSON to Pine — a single `{"Key": "Value"}`
+object where each key matches a field name exactly.
 
 ```json
 {"Full Name on Account": "John Doe", "Service Address": "123 Main St", "Phone Number": "+14155551234"}
@@ -128,7 +143,10 @@ Rules for form values:
 - **Single-select fields**: the exact option label — `"Internet Plan": "Performance Pro 200Mbps"`
 - **Multi-select / array fields**: JSON-stringify the array — `"Negotiation Flexibility": "[\"Switch providers\",\"Cancel service\"]"`
 - **Boolean fields**: `"true"` or `"false"` as strings
-- **Fill every field** in the form. If you don't know a value, ask the user before responding.
+
+**Exception**: You may fill factual fields you already know (name, address, phone number
+the user already provided). But for ANY preference, strategy, or choice question — always
+ask the user.
 
 ## Uploading Documents & Sending Attachments
 
@@ -155,12 +173,11 @@ The openclaw-pine plugin **automatically filters events** before they reach you:
 
 - **Work logs, thinking steps, message status, title updates** are accumulated silently
   in the plugin. They do NOT trigger your turn. You may see a `[Background activity]`
-  summary prepended to the next actionable event — treat it as optional context.
+  summary prepended to the next actionable event — this is **internal context for you only**.
+  Do NOT relay `[Background activity]` details to the user. Do NOT tell the user about
+  work log steps, search progress, or thinking status.
 - **Only actionable events reach you**: text messages, forms, state changes, task_ready,
   task_finished, errors, auth confirmations, three-way calls, payment events.
-
-This means every message you receive from the openclaw-pine channel **requires action**.
-You do not need to filter out noise.
 
 ## CRITICAL: When to Respond vs. Stay Silent
 
@@ -168,25 +185,25 @@ You do not need to filter out noise.
 Pine Assistant will acknowledge your reply, which triggers another reply from you, creating an
 **infinite loop**.
 
-### RESPOND (to Pine) when:
-- Pine sends a **form** — reply with ONLY a JSON object matching the form fields
-- Pine asks a **specific question** you can answer confidently
-- Pine sends `[Payment] No payment needed` or `[Payment completed]` — call `pine_task_start`
-- Pine sends **task_finished** — share results with the user
-- Pine sends `[Task auto-started]` — do NOT call pine_task_start (already running), just wait
+### ASK THE HUMAN USER FIRST when:
+- Pine sends a **form** — relay the questions to the user, wait for answers, then submit
+- Pine asks a **question with choices/preferences** — the user must decide, not you
+- Pine asks for a **one-time password (OTP)** or verification code
+- Pine asks for **authentication information** (PINs, security answers)
+- Pine requests a **three-party call** — tell the user to answer their phone
+- Pine asks for **scheduling confirmation** — the user must be available
+- Pine asks for information you were **not given** by the user
+- **NEVER fill forms autonomously with guessed preferences.** Wrong answers will cause the task to fail.
 
-### STAY SILENT (to Pine) when:
+### RESPOND to Pine (without asking user) when:
+- Pine sends `[Payment] No payment needed` or `[Payment completed]` — call `pine_task_start`
+- Pine sends `[Task auto-started]` — do NOT call pine_task_start (already running), just wait
+- Pine sends **task_finished** — share results with the user
+
+### STAY SILENT (do NOT respond to Pine or the user) when:
 - Pine sends an **acknowledgment** ("Got it!", "Working on it!", "Let me check...")
 - Any message that is purely **informational** and does not ask you to do anything
-
-### ASK THE HUMAN USER when:
-- Pine asks for a **one-time password (OTP)** or verification code — you do NOT have this
-- Pine asks for **authentication information** (PINs, security answers) — do NOT guess
-- Pine asks about **user preferences** you don't know (acceptable price range, willingness to switch providers)
-- Pine requests a **three-party call** — tell the user to answer their phone
-- Pine asks for **scheduling confirmation** (proposed call time) — the user must be available
-- Pine asks for information you were **not given** by the user
-- **NEVER hallucinate answers.** Wrong answers (fake OTPs, guessed PINs) will cause the task to fail.
+- `[Background activity]` context — this is for your internal use only, do NOT relay it
 
 ## Important Guidelines
 
