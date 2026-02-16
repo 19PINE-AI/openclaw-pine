@@ -23,12 +23,28 @@ export interface GatewayContext {
   log?: { info: (msg: string) => void; error: (msg: string) => void; debug?: (msg: string) => void };
 }
 
+/**
+ * Silent event types — accumulated as background context, not dispatched.
+ * The event-formatter still produces text for these (for the work log buffer);
+ * it returns null for events that should be fully ignored.
+ */
+const SILENT_EVENT_TYPES: Set<string> = new Set([
+  // Work log & thinking — background progress
+  S2CEvent.SESSION_WORK_LOG_PART,
+  S2CEvent.SESSION_WORK_LOG,
+  S2CEvent.SESSION_THINKING,
+  S2CEvent.SESSION_TASK_PROCESSING,
+  S2CEvent.SESSION_ACTION_STATUS,
+]);
+
 export class PineGateway {
   private client: PineAI | null = null;
   private activeSessions = new Set<string>();
   private aborted = false;
   /** Track the last form message_id per session for form responses. */
   private lastFormMessageId = new Map<string, string>();
+  /** Accumulated work log entries per session — attached as context on next actionable event. */
+  private workLogBuffer = new Map<string, string[]>();
   /** Store the gateway context for later use (joining new sessions from tools). */
   private gatewayCtx: GatewayContext | null = null;
 
@@ -98,14 +114,35 @@ export class PineGateway {
             this.lastFormMessageId.set(sessionId, event.messageId);
           }
 
+          // Silent events: accumulate as context, don't dispatch
+          if (SILENT_EVENT_TYPES.has(event.type)) {
+            const snippet = formatEventForAgent(event, sessionId);
+            if (snippet) {
+              const buf = this.workLogBuffer.get(sessionId) ?? [];
+              buf.push(snippet);
+              // Keep only the last 20 entries to bound memory
+              if (buf.length > 20) buf.splice(0, buf.length - 20);
+              this.workLogBuffer.set(sessionId, buf);
+            }
+            continue;
+          }
+
+          // Actionable event: format, prepend accumulated context, dispatch
           const text = formatEventForAgent(event, sessionId);
           if (text) {
-            await ctx.dispatchToAgent(sessionKey, text);
+            const buf = this.workLogBuffer.get(sessionId);
+            let dispatched = text;
+            if (buf && buf.length > 0) {
+              dispatched = `[Background activity]\n${buf.join('\n')}\n\n${text}`;
+              this.workLogBuffer.delete(sessionId);
+            }
+            await ctx.dispatchToAgent(sessionKey, dispatched);
           }
 
           if (event.type === S2CEvent.SESSION_STATE) {
             const state = (event.data as Record<string, unknown>)?.content as string;
             if (state === 'task_finished' || state === 'task_cancelled' || state === 'task_stale') {
+              this.workLogBuffer.delete(sessionId);
               this.activeSessions.delete(sessionId);
               return;
             }
@@ -151,6 +188,7 @@ export class PineGateway {
     }
     this.activeSessions.clear();
     this.lastFormMessageId.clear();
+    this.workLogBuffer.clear();
     this.client?.disconnect();
     this.client = null;
     this.gatewayCtx = null;

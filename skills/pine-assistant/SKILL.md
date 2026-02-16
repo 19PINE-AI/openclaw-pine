@@ -26,20 +26,37 @@ If any Pine Assistant tool returns **"Pine Assistant not connected"**, it means 
 authenticated yet. Follow the `pine-assistant-auth` skill to set up authentication first, then
 come back here.
 
+## How Events Flow (autonomous — no polling needed)
+
+The openclaw-pine plugin maintains a **persistent Socket.IO connection** to Pine Assistant.
+All Pine events (text, forms, work logs, state changes) arrive as **inbound messages on the
+openclaw-pine channel** — they appear in your conversation automatically, just like a Telegram
+message would. You do NOT need to poll or call any tool to receive them.
+
+**Do NOT give control back to the user after creating a session.** Once you create a session
+and send the initial request, Pine events will stream in. Handle them autonomously:
+- Fill forms with information you already know
+- Ask the user ONLY for information you don't have
+- Start the task when it's ready
+- Relay results when the task finishes
+
 ## The Complete Flow
 
-A typical Pine Assistant task follows this sequence. Stay engaged throughout — do NOT assume
-the task is done after starting.
-
-### Phase 1: Information Gathering
+### Phase 1: Create Session & Send Request
 
 1. Call `pine_create_session` to start a new session.
 2. Send the user's request as a message through the Pine Assistant channel.
-3. Pine Assistant responds with **work logs** (researching, planning) and then either:
-   - A **text response** asking questions, OR
-   - A **form** requesting specific information (account details, addresses, etc.)
-4. If Pine Assistant sends a form, respond with JSON matching the field names.
-5. Pine Assistant may send **multiple rounds** of questions/forms. Answer what you know,
+3. Tell the user the session link and that you'll handle things from here.
+4. **Do NOT ask "want me to start?" or hand back control.** Continue autonomously.
+
+### Phase 2: Information Gathering (events arrive automatically)
+
+5. Pine events will arrive as inbound messages on this channel. You will receive:
+   - **Work logs** (researching, planning) — acknowledge silently, do NOT respond to Pine
+   - **Text responses** asking questions — answer if you can, ask user if you can't
+   - **Forms** requesting specific information — fill what you know, ask user for the rest
+6. If Pine Assistant sends a form, respond with JSON matching the field names.
+7. Pine Assistant may send **multiple rounds** of questions/forms. Answer what you know,
    ask the user for what you don't.
 
 **Real example**: User says "Negotiate my Comcast bill". Pine Assistant will:
@@ -48,13 +65,13 @@ the task is done after starting.
   Current Internet Plan Speed, Negotiation Flexibility
 - You fill what you know, ask the user for the rest
 
-### Phase 2: Task Execution
+### Phase 3: Task Execution (events continue automatically)
 
-6. When Pine Assistant has enough info, you receive `[Session state: task_ready]`.
-7. You may receive a `[Payment]` event. If `charge_type` is `subscription` or `free`,
+8. When Pine Assistant has enough info, you receive `[Session state: task_ready]`.
+9. You may receive a `[Payment]` event. If `charge_type` is `subscription` or `free`,
    proceed. Otherwise, tell the user to pay at `https://www.19pine.ai/app/chat/{session_id}`.
-8. Call `pine_task_start` to begin execution.
-9. **Stay engaged** — Pine Assistant continues sending events during execution:
+10. Call `pine_task_start` **immediately** — do not ask for permission.
+11. Pine Assistant continues sending events during execution:
    - **Work logs**: "Calling Comcast...", "Connected to representative", "Negotiating..."
    - **Three-party call requests**: Pine Assistant may ask the user to join a call for identity
      verification. Tell the user to answer their phone.
@@ -63,7 +80,7 @@ the task is done after starting.
    - **Scheduling confirmation**: Pine Assistant may propose a call time and ask for confirmation
      before proceeding.
    - **Task interruption**: Pine Assistant may pause to ask follow-up questions. Answer them.
-10. When done, you receive `[Task complete]` with a summary of results and savings.
+12. When done, you receive `[Task complete]` with a summary of results and savings.
 
 ### Phase 3: After Completion
 
@@ -107,39 +124,43 @@ Pine Assistant may send event types you don't recognize. **Always relay the raw 
 user.** Pine Assistant evolves rapidly and may add new interaction types. The content is always
 human-readable.
 
-## CRITICAL: When to Respond vs. Stay Silent
+## How events are filtered by the plugin
 
-Pine Assistant behaves like a real human assistant. When you send a message, Pine Assistant typically:
-1. First sends a quick acknowledgment ("Got it!", "On it!", "Let me check...")
-2. Then does the actual work (research, calls, etc.)
-3. Then sends the substantive response (form, results, next steps)
+The openclaw-pine plugin **automatically filters events** before they reach you:
+
+- **Work logs, thinking steps, message status, title updates** are accumulated silently
+  in the plugin. They do NOT trigger your turn. You may see a `[Background activity]`
+  summary prepended to the next actionable event — treat it as optional context.
+- **Only actionable events reach you**: text messages, forms, state changes, task_ready,
+  task_finished, errors, auth confirmations, three-way calls, payment events.
+
+This means every message you receive from the openclaw-pine channel **requires action**.
+You do not need to filter out noise.
+
+## CRITICAL: When to Respond vs. Stay Silent
 
 **DO NOT respond to every message from Pine Assistant.** If you reply to every acknowledgment,
 Pine Assistant will acknowledge your reply, which triggers another reply from you, creating an
 **infinite loop**.
 
-### RESPOND when:
-- Pine Assistant sends a **form** — reply with ONLY a JSON object `{"Field Name": "value", ...}` matching the form fields. No extra text, just the JSON.
-- Pine Assistant asks a **specific question** that requires an answer and you can answer confidently
-- Pine Assistant sends **task_ready** — call `pine_task_start`
-- Pine Assistant sends **task_finished** — share results with the user
+### RESPOND (to Pine) when:
+- Pine sends a **form** — reply with ONLY a JSON object matching the form fields
+- Pine asks a **specific question** you can answer confidently
+- Pine sends **task_ready** — call `pine_task_start` immediately
+- Pine sends **task_finished** — share results with the user
 
-### STAY SILENT when:
-- Pine Assistant sends an **acknowledgment** ("Got it!", "Working on it!", "Let me check...")
-- Pine Assistant sends **work logs** (status updates about what it's doing)
-- Pine Assistant sends **state changes** (session:state, session:input_state)
-- Pine Assistant sends **title updates**
-- Pine Assistant sends **message status** updates (received, delivered, processed)
+### STAY SILENT (to Pine) when:
+- Pine sends an **acknowledgment** ("Got it!", "Working on it!", "Let me check...")
 - Any message that is purely **informational** and does not ask you to do anything
 
 ### ASK THE HUMAN USER when:
-- Pine Assistant asks for a **one-time password (OTP)** or verification code — you do NOT have this
-- Pine Assistant asks for **authentication information** (PINs, security answers) — do NOT guess
-- Pine Assistant asks about **user preferences** you don't know (acceptable price range, willingness to switch providers)
-- Pine Assistant requests a **three-party call** — tell the user to answer their phone
-- Pine Assistant asks for **scheduling confirmation** (proposed call time) — the user needs to be ready to answer the three-party call
-- Pine Assistant asks for information you were **not given** by the user
-- **NEVER hallucinate answers.** If you don't know, ask the human. Wrong answers (fake OTPs, guessed PINs) will cause the task to fail.
+- Pine asks for a **one-time password (OTP)** or verification code — you do NOT have this
+- Pine asks for **authentication information** (PINs, security answers) — do NOT guess
+- Pine asks about **user preferences** you don't know (acceptable price range, willingness to switch providers)
+- Pine requests a **three-party call** — tell the user to answer their phone
+- Pine asks for **scheduling confirmation** (proposed call time) — the user must be available
+- Pine asks for information you were **not given** by the user
+- **NEVER hallucinate answers.** Wrong answers (fake OTPs, guessed PINs) will cause the task to fail.
 
 ## Important Guidelines
 
@@ -150,7 +171,5 @@ Pine Assistant will acknowledge your reply, which triggers another reply from yo
   Pine Assistant will continue sending events that may require user interaction.
 - **Relay urgent events immediately**: Three-party calls, OTP requests, and scheduling
   confirmations are time-sensitive. Relay them to the user right away.
-- **Don't relay noise**: Work logs, status updates, and acknowledgments are background
-  information. Only relay them if the user specifically asks
 - **Pro subscription required** for task execution.
 - **Session URL**: The user can always check progress at `https://www.19pine.ai/app/chat/{session_id}`

@@ -1,5 +1,11 @@
 /**
  * Format Pine Assistant Socket.IO events into human-readable text for the OpenClaw agent.
+ *
+ * Returns a string for events that should reach the agent (actionable or contextual),
+ * or null for events that should be completely ignored.
+ *
+ * Note: the gateway's SILENT_EVENT_TYPES set decides which formatted strings are
+ * accumulated silently vs dispatched. This formatter just produces the text.
  */
 
 import { S2CEvent, PineAI, type ChatEvent } from 'pine-assistant';
@@ -8,6 +14,8 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
   const data = event.data as Record<string, unknown> | undefined;
 
   switch (event.type) {
+    // ── Actionable events (dispatched to agent) ──────────────────────
+
     case S2CEvent.SESSION_TEXT: {
       const content = (data?.content as string) ?? '';
       return content || null;
@@ -33,7 +41,7 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
 
     case S2CEvent.SESSION_TASK_READY: {
       const required = (data?.required as number) ?? 0;
-      return `[Task ready] Credits required: ${required}. Call pine_task_start to begin. Pro subscription recommended.`;
+      return `[Task ready] Credits required: ${required}. Call pine_task_start to begin.`;
     }
 
     case S2CEvent.SESSION_TASK_FINISHED: {
@@ -71,11 +79,13 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
       return `[Payment] charge_type: ${chargeType}. Pay at: ${url}`;
     }
 
-    case S2CEvent.SESSION_WORK_LOG_PART: {
-      const stepId = (data?.step_id as string) ?? '';
-      const text = (data?.text as string) ?? '';
+    case S2CEvent.SESSION_PAYMENT: {
+      const url = PineAI.sessionUrl(sessionId);
       const status = (data?.status as string) ?? '';
-      return `[Work log] ${stepId}: ${status} ${text}`.trim();
+      if (status === 'completed' || status === 'success') {
+        return `[Payment completed] Payment received. Call pine_task_start to begin.`;
+      }
+      return `[Payment required] Complete payment at: ${url}`;
     }
 
     case S2CEvent.SESSION_ERROR: {
@@ -84,9 +94,52 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
       return `[Pine Assistant error] ${code}: ${message}`;
     }
 
-    case S2CEvent.SESSION_INPUT_STATE:
-      // Used internally for gating; don't dispatch to agent
-      return null;
+    case S2CEvent.SESSION_RETRY: {
+      const message = (data?.message as string) ?? '';
+      return `[Retry] ${message || 'Pine Assistant is retrying the operation.'}`;
+    }
+
+    case S2CEvent.SESSION_ASK_FOR_LOCATION: {
+      const msg = (data?.message_to_user as string) ?? 'Location needed';
+      return `[Location needed] ${msg}. Ask the user for the location.`;
+    }
+
+    case S2CEvent.SESSION_RICH_CONTENT: {
+      const content = (data?.content as string) ?? '';
+      const richType = (data?.type as string) ?? '';
+      return content ? `[${richType || 'Rich content'}] ${content}` : null;
+    }
+
+    case S2CEvent.SESSION_COMPUTER_USE_INTERVENTION: {
+      const msg = (data?.message_to_user as string) ?? (data?.content as string) ?? '';
+      return `[Action needed — computer use] ${msg || 'Pine Assistant needs help with a computer interaction.'}`;
+    }
+
+    case S2CEvent.SESSION_CONTINUE_IN_NEW_TASK: {
+      const newSessionId = (data?.session_id as string) ?? '';
+      const msg = (data?.message as string) ?? '';
+      return `[Continue in new task] ${msg} New session: ${newSessionId || 'unknown'}`;
+    }
+
+    case S2CEvent.SESSION_SOCIAL_SHARING: {
+      const shareText = (data?.share_text as string) ?? '';
+      return `[Social sharing available] ${shareText || 'Share your results to earn credits! Use pine_social_share.'}`;
+    }
+
+    // ── Silent events (accumulated as background context) ────────────
+
+    case S2CEvent.SESSION_WORK_LOG_PART: {
+      const stepId = (data?.step_id as string) ?? '';
+      const text = (data?.text as string) ?? '';
+      const status = (data?.status as string) ?? '';
+      return `[Work log] ${stepId}: ${status} ${text}`.trim();
+    }
+
+    case S2CEvent.SESSION_WORK_LOG: {
+      const steps = (data?.steps as Array<{ step_title?: string; status?: string }>) ?? [];
+      if (steps.length === 0) return null;
+      return steps.map((s) => `[Work log] ${s.step_title ?? ''}: ${s.status ?? ''}`).join('\n');
+    }
 
     case S2CEvent.SESSION_THINKING: {
       const steps = (data?.steps as Array<{ title?: string; content?: string }>) ?? [];
@@ -94,13 +147,49 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
       return `[Thinking] ${steps.map((s) => s.title ?? s.content ?? '').join(', ')}`;
     }
 
-    default:
-      // Pass through ALL unknown events — the OpenClaw agent is intelligent
-      // enough to interpret any message type, including future ones.
+    case S2CEvent.SESSION_TASK_PROCESSING:
+      return '[Task processing]';
+
+    case S2CEvent.SESSION_ACTION_STATUS: {
+      const action = (data?.action as string) ?? '';
+      const status = (data?.status as string) ?? '';
+      return `[Action] ${action}: ${status}`;
+    }
+
+    // ── Ignored events (null = not even accumulated) ─────────────────
+
+    case S2CEvent.SESSION_INPUT_STATE:
+    case S2CEvent.SESSION_TEXT_PART:
+    case S2CEvent.SESSION_DEBUG:
+    case S2CEvent.SESSION_MESSAGE_STATUS:
+    case S2CEvent.SESSION_UPDATE_TITLE:
+    case S2CEvent.SESSION_CARD:
+    case S2CEvent.SESSION_NEXT_TASKS:
+    case S2CEvent.SESSION_OUTBOUND_NOTIFICATION:
+    case S2CEvent.SESSION_LOCATION_SELECTION:
+      return null;
+
+    default: {
+      // Notification events
+      const eventType = event.type as string;
+      if (eventType === 'notification:credits_insufficient') {
+        const url = PineAI.sessionUrl(sessionId);
+        return `[Credits insufficient] Not enough credits. Top up or subscribe at: ${url}`;
+      }
+      if (eventType === 'notification:error') {
+        const message = (data?.message as string) ?? '';
+        return `[Notification error] ${message}`;
+      }
+      // All other notification events are noise
+      if (eventType.startsWith('notification:')) {
+        return null;
+      }
+      // Truly unknown event — pass through for forward compatibility
       if (data) {
         const summary = JSON.stringify(data).slice(0, 500);
         return `[${event.type}] ${summary}`;
       }
       return `[${event.type}]`;
+    }
   }
 }

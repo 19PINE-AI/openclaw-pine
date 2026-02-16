@@ -82,28 +82,29 @@ export default function register(api: any) {
           const config = ctx.account;
 
           // dispatchToAgent: route inbound Pine Assistant events to the OpenClaw agent.
-          // Uses dynamic import() for OpenClaw internals — these modules only exist
-          // at runtime inside the OpenClaw process. If unavailable (standalone testing),
-          // falls back to logging.
+          // Uses the plugin runtime API (ctx.runtime) to access OpenClaw internals.
+          const rt = ctx.runtime as {
+            reply: {
+              finalizeInboundContext: (...args: unknown[]) => Record<string, unknown>;
+              dispatchReplyWithBufferedBlockDispatcher: (params: Record<string, unknown>) => Promise<unknown>;
+            };
+            routing: {
+              resolveAgentRoute: (input: Record<string, unknown>) => { sessionKey: string; accountId: string };
+            };
+          };
+
           const dispatchToAgent = async (sessionKey: string, text: string) => {
             try {
-              // @ts-expect-error — OpenClaw modules resolved at runtime, not at compile time
-              const { finalizeInboundContext } = await import('openclaw/auto-reply/reply/inbound-context');
-              // @ts-expect-error — OpenClaw modules resolved at runtime
-              const { dispatchReplyWithBufferedBlockDispatcher } = await import('openclaw/auto-reply/reply/provider-dispatcher');
-              // @ts-expect-error — OpenClaw modules resolved at runtime
-              const { resolveAgentRoute } = await import('openclaw/routing/resolve-route');
-
               const sessionId = sessionKey.replace(/^openclaw-pine:/, '');
 
-              const route = resolveAgentRoute({
+              const route = rt.routing.resolveAgentRoute({
                 cfg: ctx.cfg,
                 channel: 'openclaw-pine',
                 accountId: ctx.accountId,
                 peer: { kind: 'direct', id: sessionKey },
               });
 
-              const ctxPayload = finalizeInboundContext({
+              const ctxPayload = rt.reply.finalizeInboundContext({
                 Body: text,
                 BodyForAgent: text,
                 RawBody: text,
@@ -122,7 +123,7 @@ export default function register(api: any) {
                 OriginatingTo: sessionKey,
               });
 
-              await dispatchReplyWithBufferedBlockDispatcher({
+              await rt.reply.dispatchReplyWithBufferedBlockDispatcher({
                 ctx: ctxPayload,
                 cfg: ctx.cfg,
                 dispatcherOptions: {
@@ -134,14 +135,7 @@ export default function register(api: any) {
                 },
               });
             } catch (err) {
-              // Fallback: if OpenClaw imports are not available (e.g., standalone testing),
-              // log the event so it's not silently lost.
-              ctx.log?.info(`[openclaw-pine] inbound ${sessionKey}: ${text.slice(0, 200)}`);
-              if ((err as Error).message?.includes('Cannot find module')) {
-                ctx.log?.info?.('[openclaw-pine] OpenClaw dispatch not available (standalone mode)');
-              } else {
-                ctx.log?.error?.(`[openclaw-pine] dispatch error: ${(err as Error).message}`);
-              }
+              ctx.log?.error?.(`[openclaw-pine] dispatch error: ${(err as Error).message}`);
             }
           };
 
