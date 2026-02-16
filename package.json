@@ -28,10 +28,18 @@
   "keywords": ["openclaw", "plugin", "pine-ai", "customer-service", "channel"],
   "author": "Pine AI",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RunVid/openclaw-pine.git"
+  },
+  "homepage": "https://github.com/RunVid/openclaw-pine#readme",
+  "bugs": {
+    "url": "https://github.com/RunVid/openclaw-pine/issues"
+  },
   "engines": { "node": ">=18" },
   "dependencies": {
     "@sinclair/typebox": "^0.32.0",
-    "pine-ai": "file:../pine-js"
+    "pine-ai": "^0.1.0"
   },
   "devDependencies": {
     "typescript": "^5.0.0"
