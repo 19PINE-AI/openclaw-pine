@@ -1,7 +1,7 @@
 {
   "id": "openclaw-pine",
   "name": "Pine Assistant",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Let Pine Assistant contact customer service for you — negotiate bills, cancel subscriptions, resolve disputes, and more.",
   "channels": [
     "pine"
