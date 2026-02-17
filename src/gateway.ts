@@ -243,6 +243,14 @@ export class PineGateway {
     this.client?.sendAuthConfirmation(sessionId, messageId, data);
   }
 
+  sendLocationResponse(sessionId: string, messageId: string, lat: string, lng: string): void {
+    this.client?.sendLocationResponse(sessionId, messageId, lat, lng);
+  }
+
+  sendLocationSelection(sessionId: string, messageId: string, places: Record<string, unknown>[]): void {
+    this.client?.sendLocationSelection(sessionId, messageId, places);
+  }
+
   getClient(): PineAI | null {
     return this.client;
   }

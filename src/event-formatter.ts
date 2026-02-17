@@ -29,7 +29,9 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
     case S2CEvent.SESSION_FORM_TO_USER: {
       const msg = (data?.message_to_user as string) ?? '';
       const form = data?.form as { fields?: Array<{ name: string; label?: string; type?: string; options?: string[]; description?: string }> } | undefined;
-      let text = `[FORM — ACTION REQUIRED] Pine Assistant needs the following information from the user. Relay this form to the user and wait for their answers.\n\n${msg}\n\nForm fields:\n`;
+      const mid = event.messageId ?? '';
+      let text = `[FORM — ACTION REQUIRED]${mid ? ` (message_id: ${mid})` : ''}\n`;
+      text += `Pine Assistant needs the following information from the user. Relay this form to the user and wait for their answers.\n\n${msg}\n\nForm fields:\n`;
       if (form?.fields) {
         for (const f of form.fields) {
           text += `- ${f.name}`;
@@ -39,7 +41,8 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
           text += '\n';
         }
       }
-      text += '\nAfter getting answers from the user, submit via pine_send_message with JSON: {"field_name": "value"}';
+      text += '\nAfter getting answers from the user, submit via pine_send_form_response with the session_id, message_id, and form_data: {"field_name": "value"}.';
+      text += ' Pass message_id "0" if the message_id is not shown above.';
       return text;
     }
 
@@ -79,7 +82,15 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
 
     case S2CEvent.SESSION_INTERACTIVE_AUTH_CONFIRMATION: {
       const msg = (data?.message_to_user as string) ?? 'Verification required';
-      return `[Action needed] ${msg}. Respond with the verification information.`;
+      const mid = event.messageId ?? '';
+      const confId = (data?.confirmation_id as string) ?? '';
+      const types = (data?.verification_types as string[]) ?? [];
+      let text = `[AUTH NEEDED]${mid ? ` (message_id: ${mid})` : ''} ${msg}`;
+      if (types.length) text += `\nVerification types: ${types.join(', ')}`;
+      if (confId) text += `\nConfirmation ID: ${confId}`;
+      text += '\nAsk the user for the verification data, then submit via pine_send_auth_confirmation.';
+      text += ' NEVER guess OTPs, PINs, or security answers.';
+      return text;
     }
 
     case S2CEvent.SESSION_THREE_WAY_CALL: {
@@ -162,7 +173,8 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
 
     case S2CEvent.SESSION_ASK_FOR_LOCATION: {
       const msg = (data?.message_to_user as string) ?? 'Location needed';
-      return `[Location needed] ${msg}. Ask the user for the location.`;
+      const mid = event.messageId ?? '';
+      return `[Location needed]${mid ? ` (message_id: ${mid})` : ''} ${msg}. Ask the user for their location (latitude/longitude), then submit via pine_send_location_response.`;
     }
 
     case S2CEvent.SESSION_RICH_CONTENT: {
@@ -219,6 +231,24 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
 
     // ── Ignored events (null = not even accumulated) ─────────────────
 
+    case S2CEvent.SESSION_LOCATION_SELECTION: {
+      const msg = (data?.message_to_user as string) ?? '';
+      const mid = event.messageId ?? '';
+      const places = (data?.list as Array<Record<string, unknown>>) ?? [];
+      let text = `[Location selection]${mid ? ` (message_id: ${mid})` : ''}`;
+      if (msg) text += ` ${msg}`;
+      text += `\nPine provided ${places.length} location option(s). Ask the user to choose, then submit via pine_send_location_selection.`;
+      if (places.length > 0) {
+        text += '\nOptions:\n';
+        for (const p of places) {
+          const name = (p.name as string) ?? (p.title as string) ?? '';
+          const addr = (p.address as string) ?? (p.formatted_address as string) ?? '';
+          text += `- ${name}${addr ? ` — ${addr}` : ''}\n`;
+        }
+      }
+      return text;
+    }
+
     case S2CEvent.SESSION_INPUT_STATE:
     case S2CEvent.SESSION_TEXT_PART:
     case S2CEvent.SESSION_DEBUG:
@@ -227,7 +257,6 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
     case S2CEvent.SESSION_CARD:
     case S2CEvent.SESSION_NEXT_TASKS:
     case S2CEvent.SESSION_OUTBOUND_NOTIFICATION:
-    case S2CEvent.SESSION_LOCATION_SELECTION:
       return null;
 
     default: {

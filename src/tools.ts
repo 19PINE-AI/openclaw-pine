@@ -5,13 +5,19 @@
  * the calling session's context (sessionKey, messageChannel). This lets us
  * track which user channel each Pine session originates from.
  *
- * pine_create_session — create a new Pine Assistant session
- * pine_task_start     — start task execution
- * pine_task_stop      — stop a running task
- * pine_sessions       — list, get, or delete sessions
- * pine_send_message   — send a message / form response to Pine
- * pine_social_share   — share results on social media
- * pine_upload_attachment — upload a document
+ * pine_create_session          — create a new Pine Assistant session
+ * pine_task_start              — start task execution
+ * pine_task_stop               — stop a running task
+ * pine_sessions                — list, get, or delete sessions
+ * pine_send_message            — send a text message to Pine
+ * pine_send_form_response      — submit structured form responses
+ * pine_send_auth_confirmation  — submit OTP/verification for auth requests
+ * pine_send_location_response  — submit location coordinates
+ * pine_send_location_selection — select from location options
+ * pine_social_share            — share results on social media
+ * pine_upload_attachment       — upload a document
+ * pine_delete_attachment       — delete an uploaded attachment
+ * pine_update_call_reminder    — reschedule or cancel a call reminder
  */
 
 import { Type } from '@sinclair/typebox';
@@ -330,6 +336,246 @@ function makePineSessions(
   };
 }
 
+function makePineSendFormResponse(gateway: PineGateway) {
+  return {
+    name: 'pine_send_form_response',
+    description:
+      'Submit a form response to Pine Assistant. When Pine needs structured information ' +
+      '(account details, preferences, plan selections), it sends a [FORM] with named fields. ' +
+      'Use this tool to submit field values as key-value pairs.\n\n' +
+      'Format rules for form_data values:\n' +
+      '- Text/number fields: plain string — e.g. {"Current Monthly Bill": "89.99"}\n' +
+      '- Single-select fields: exact option label — e.g. {"Internet Plan": "Performance Pro 200Mbps"}\n' +
+      '- Multi-select fields: JSON-stringified array — e.g. {"Flexibility": "[\\"Switch\\",\\"Cancel\\"]"}\n' +
+      '- Boolean fields: "true" or "false" as strings\n\n' +
+      'IMPORTANT: If any field values are unknown (especially preferences, strategy choices, ' +
+      'or security info), ask the user first. Wrong answers cause the task to fail.',
+    parameters: Type.Object({
+      session_id: Type.String({ description: 'The Pine Assistant session ID' }),
+      message_id: Type.String({
+        description:
+          'The form message\'s message_id from the event or history. ' +
+          'Pass "0" to automatically use the most recent form in this session.',
+      }),
+      form_data: Type.Record(Type.String(), Type.Any(), {
+        description:
+          'Key-value pairs matching the form field names. ' +
+          'Keys are the exact field names from the form; values follow the format rules above.',
+      }),
+    }),
+    async execute(
+      _toolCallId: string,
+      params: { session_id: string; message_id: string; form_data: Record<string, unknown> },
+    ) {
+      try {
+        gateway.sendFormResponse(params.session_id, params.message_id, params.form_data);
+        return textResult({
+          success: true,
+          message: 'Form submitted. Pine will process the response and continue.',
+        });
+      } catch (err) {
+        return errorResult(`Failed to submit form: ${(err as Error).message}`);
+      }
+    },
+  };
+}
+
+function makePineSendAuthConfirmation(gateway: PineGateway) {
+  return {
+    name: 'pine_send_auth_confirmation',
+    description:
+      'Submit verification data for an interactive authentication request during task execution. ' +
+      'When Pine encounters an authentication wall (OTP, verbal authorization, security questions), ' +
+      'it sends an [AUTH NEEDED] event with verification_types indicating what is required.\n\n' +
+      'Common verification_types and expected data:\n' +
+      '- "otp": Submit the code the user received — {"code": "123456"}\n' +
+      '- "verbal_authorization": Confirm the user is ready — {"confirmed": true}\n' +
+      '- "security_questions": Submit answers — {"answer": "mother\'s maiden name"}\n\n' +
+      'You may also include "confirmation_id" from the original [AUTH NEEDED] event ' +
+      'to link the response to a specific auth challenge.\n\n' +
+      'CRITICAL: ALWAYS ask the user for the code/answer first. ' +
+      'NEVER guess or hallucinate OTPs, PINs, or security answers.',
+    parameters: Type.Object({
+      session_id: Type.String({ description: 'The Pine Assistant session ID' }),
+      message_id: Type.String({
+        description: 'The auth request\'s message_id from the [AUTH NEEDED] event.',
+      }),
+      data: Type.Record(Type.String(), Type.Any(), {
+        description:
+          'Verification data matching what was requested. ' +
+          'For OTP: {"code": "123456"}. For confirmation: {"confirmed": true}. ' +
+          'Include "confirmation_id" from the original request when available.',
+      }),
+    }),
+    async execute(
+      _toolCallId: string,
+      params: { session_id: string; message_id: string; data: Record<string, unknown> },
+    ) {
+      try {
+        gateway.sendAuthConfirmation(params.session_id, params.message_id, params.data);
+        return textResult({
+          success: true,
+          message: 'Auth confirmation sent. Pine will continue the task.',
+        });
+      } catch (err) {
+        return errorResult(`Failed to send auth confirmation: ${(err as Error).message}`);
+      }
+    },
+  };
+}
+
+function makePineSendLocationResponse(gateway: PineGateway) {
+  return {
+    name: 'pine_send_location_response',
+    description:
+      'Submit location coordinates for a [LOCATION NEEDED] event during task execution. ' +
+      'Pine may request the user\'s location to find nearby service providers, ' +
+      'verify a service address, or complete location-dependent tasks. ' +
+      'Ask the user for their location if not already known.',
+    parameters: Type.Object({
+      session_id: Type.String({ description: 'The Pine Assistant session ID' }),
+      message_id: Type.String({
+        description: 'The location request\'s message_id from the event.',
+      }),
+      latitude: Type.String({
+        description: 'Latitude as a string, e.g. "37.7749"',
+      }),
+      longitude: Type.String({
+        description: 'Longitude as a string, e.g. "-122.4194"',
+      }),
+    }),
+    async execute(
+      _toolCallId: string,
+      params: { session_id: string; message_id: string; latitude: string; longitude: string },
+    ) {
+      try {
+        gateway.sendLocationResponse(
+          params.session_id,
+          params.message_id,
+          params.latitude,
+          params.longitude,
+        );
+        return textResult({
+          success: true,
+          message: 'Location sent. Pine will continue with the provided coordinates.',
+        });
+      } catch (err) {
+        return errorResult(`Failed to send location: ${(err as Error).message}`);
+      }
+    },
+  };
+}
+
+function makePineSendLocationSelection(gateway: PineGateway) {
+  return {
+    name: 'pine_send_location_selection',
+    description:
+      'Submit a location selection from options that Pine provided. ' +
+      'When Pine presents multiple location options (e.g. nearby stores, offices, or service areas), ' +
+      'use this tool to submit the user\'s selection. ' +
+      'Pass the selected place objects exactly as they appeared in Pine\'s options.',
+    parameters: Type.Object({
+      session_id: Type.String({ description: 'The Pine Assistant session ID' }),
+      message_id: Type.String({
+        description: 'The location selection request\'s message_id from the event.',
+      }),
+      places: Type.Array(
+        Type.Record(Type.String(), Type.Any()),
+        {
+          description:
+            'Array of selected place objects from Pine\'s provided options. ' +
+            'Pass them exactly as received from the event.',
+        },
+      ),
+    }),
+    async execute(
+      _toolCallId: string,
+      params: { session_id: string; message_id: string; places: Record<string, unknown>[] },
+    ) {
+      try {
+        gateway.sendLocationSelection(params.session_id, params.message_id, params.places);
+        return textResult({
+          success: true,
+          message: 'Location selection sent. Pine will continue with the chosen location(s).',
+        });
+      } catch (err) {
+        return errorResult(`Failed to send location selection: ${(err as Error).message}`);
+      }
+    },
+  };
+}
+
+function makePineDeleteAttachment(gateway: PineGateway) {
+  return {
+    name: 'pine_delete_attachment',
+    description:
+      'Delete a previously uploaded attachment. Use this to remove an incorrect or ' +
+      'unnecessary file that was uploaded via pine_upload_attachment.',
+    parameters: Type.Object({
+      attachment_id: Type.String({
+        description: 'The attachment ID returned by pine_upload_attachment.',
+      }),
+    }),
+    async execute(_toolCallId: string, params: { attachment_id: string }) {
+      const client = gateway.getClient();
+      if (!client) return errorResult('Pine Assistant not connected');
+      try {
+        await client.sessions.deleteAttachment(params.attachment_id);
+        return textResult({
+          success: true,
+          message: `Attachment ${params.attachment_id} deleted.`,
+        });
+      } catch (err) {
+        return errorResult(`Failed to delete attachment: ${(err as Error).message}`);
+      }
+    },
+  };
+}
+
+function makePineUpdateCallReminder(gateway: PineGateway) {
+  return {
+    name: 'pine_update_call_reminder',
+    description:
+      'Update a scheduled call reminder for a Pine Assistant session. ' +
+      'Use this to reschedule or enable/disable a call that Pine has scheduled. ' +
+      'Always confirm the desired time with the user before calling this tool.',
+    parameters: Type.Object({
+      session_id: Type.String({ description: 'The Pine Assistant session ID' }),
+      message_id: Type.String({
+        description: 'The call reminder\'s message_id from the event.',
+      }),
+      scheduled_time: Type.String({
+        description: 'ISO 8601 datetime for the call, e.g. "2026-02-18T15:30:00Z".',
+      }),
+      enabled: Type.Boolean({
+        description: 'True to enable/schedule the reminder, false to disable/cancel it.',
+      }),
+    }),
+    async execute(
+      _toolCallId: string,
+      params: { session_id: string; message_id: string; scheduled_time: string; enabled: boolean },
+    ) {
+      const client = gateway.getClient();
+      if (!client) return errorResult('Pine Assistant not connected');
+      try {
+        await client.sessions.updateScheduledCallReminder(
+          params.session_id,
+          params.message_id,
+          params.scheduled_time,
+          params.enabled,
+        );
+        const status = params.enabled ? 'enabled' : 'disabled';
+        return textResult({
+          success: true,
+          message: `Call reminder ${status} for ${params.scheduled_time}.`,
+        });
+      } catch (err) {
+        return errorResult(`Failed to update call reminder: ${(err as Error).message}`);
+      }
+    },
+  };
+}
+
 // ── Registration ────────────────────────────────────────────────────────
 
 export function registerTools(api: any, gateway: PineGateway): void {
@@ -348,6 +594,12 @@ export function registerTools(api: any, gateway: PineGateway): void {
         makePineUploadAttachment(gateway),
         makePineSendMessage(gateway, toolCtx, channelRuntime),
         makePineSessions(gateway, toolCtx, channelRuntime),
+        makePineSendFormResponse(gateway),
+        makePineSendAuthConfirmation(gateway),
+        makePineSendLocationResponse(gateway),
+        makePineSendLocationSelection(gateway),
+        makePineDeleteAttachment(gateway),
+        makePineUpdateCallReminder(gateway),
       ];
     },
     {
@@ -359,6 +611,12 @@ export function registerTools(api: any, gateway: PineGateway): void {
         'pine_upload_attachment',
         'pine_send_message',
         'pine_sessions',
+        'pine_send_form_response',
+        'pine_send_auth_confirmation',
+        'pine_send_location_response',
+        'pine_send_location_selection',
+        'pine_delete_attachment',
+        'pine_update_call_reminder',
       ],
     },
   );

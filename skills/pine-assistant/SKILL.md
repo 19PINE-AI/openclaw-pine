@@ -1,13 +1,14 @@
 ---
 name: Pine Assistant
-description: Let Pine Assistant contact customer service for you — negotiate bills, cancel subscriptions, resolve disputes, make personal calls
-tools: [pine_create_session, pine_task_start, pine_task_stop, pine_sessions, pine_social_share, pine_upload_attachment, pine_send_message]
+description: Pine Assistant handles tasks on the user's behalf via phone calls, computer use, email, and fax — customer service, reservations, personal calls, outreach, and more
+tools: [pine_create_session, pine_task_start, pine_task_stop, pine_sessions, pine_social_share, pine_upload_attachment, pine_send_message, pine_send_form_response, pine_send_auth_confirmation, pine_send_location_response, pine_send_location_selection, pine_delete_attachment, pine_update_call_reminder]
 ---
 
 # Pine Assistant
 
-Pine Assistant is a personal AI assistant that handles phone calls and customer service tasks
-on behalf of the user. It runs as a **separate channel** called `openclaw-pine`.
+Pine Assistant is a personal AI agent that handles tasks on behalf of the user — primarily
+via phone calls, but also through computer use (browser automation), emails, and faxes.
+It runs as a **separate channel** called `openclaw-pine`.
 
 ## CRITICAL: Two separate channels — reply routing
 
@@ -22,24 +23,37 @@ You are the bridge between **two channels**:
 - When you receive a Pine event, your **text reply goes to the human user** on their
   originating channel (Telegram/WhatsApp/etc.) — NOT to Pine. The plugin handles this
   routing automatically by tracking which channel you were on when you created the session.
-- To **respond to Pine** (submit a form, answer a question): use `pine_send_message`
-  with the session ID and your JSON/text response.
+- To **respond to Pine**, use the appropriate tool for the event type:
+  - Forms → `pine_send_form_response`
+  - Auth/OTP → `pine_send_auth_confirmation`
+  - Location requests → `pine_send_location_response` or `pine_send_location_selection`
+  - General text/questions → `pine_send_message`
 - **Your direct reply to a Pine event = message to the user.**
-  **To talk to Pine = use pine_send_message tool.**
+  **To talk to Pine = use the appropriate pine tool.**
 - When Pine sends a form: relay the questions to the user (your reply goes to them
-  automatically), wait for their answer, then submit the form JSON via `pine_send_message`.
+  automatically), wait for their answer, then submit via `pine_send_form_response`.
 - **Do NOT** include Pine internal details (work log steps, thinking status) in messages
   to the user. Only relay questions that need answers, payment info, and results.
 
 ## When to use Pine Assistant
 
-Use Pine Assistant when the user wants:
-- **Customer service tasks**: negotiate bills, cancel subscriptions, dispute charges, file complaints, get refunds
-- **Personal calls**: call someone to deliver a message, schedule appointments, make reservations
-- **Any task involving phone calls, email, or web research** on the user's behalf
+Pine Assistant can handle a wide range of tasks. Its primary strength is phone calls,
+but it also has built-in search and map capabilities, computer automation (browser),
+emails, and faxes. Use it when the user wants:
 
-Do NOT use Pine Assistant for general-purpose AI voice calls where the developer controls the
-conversation (interviews, sales, brainstorming). Use pine_voice_call for those.
+- **Customer service** (primary strength): negotiate bills, cancel subscriptions, dispute
+  charges, file complaints, get refunds, resolve account issues
+- **Search & discovery**: find restaurants, businesses, or service providers nearby using
+  Pine's built-in map search. Pine can search, compare options, and then call to book.
+- **Reservations & appointments**: book restaurants, schedule doctor/dentist appointments,
+  make hotel reservations, reserve services
+- **Outreach & research**: call businesses to gather information, compare quotes, verify
+  hours or availability
+- **Online tasks**: handle web-based account actions, submit forms on websites, send emails
+  or faxes on the user's behalf
+
+If the user asks Pine to do something, let Pine decide whether it can handle it — don't
+preemptively reject requests based on assumptions about Pine's capabilities.
 
 ## Before you start: check authentication
 
@@ -83,8 +97,9 @@ You only receive actionable events that need your attention.
 ### Phase 2: Information Gathering (events arrive automatically)
 
 Pine will research the request and ask for details. You will receive:
-- **Text responses** asking questions — answer if you can, ask user if you can't
-- **Forms** requesting specific information — relay to the user, wait for answers, then submit
+- **Text responses** asking questions — answer if you can via `pine_send_message`, ask user if you can't
+- **Forms** (`[FORM — ACTION REQUIRED]`) requesting specific information — relay to the user,
+  wait for answers, then submit via `pine_send_form_response`
 
 Pine may send **multiple rounds** of questions/forms. Ask the user for what you don't know.
 **Do NOT try to start the task during this phase** — Pine is still gathering information.
@@ -93,6 +108,7 @@ Pine may send **multiple rounds** of questions/forms. Ask the user for what you 
 - Research deals and plan a strategy (filtered silently by the plugin)
 - Send a form: Full Name on Account, Service Address, Phone Number, Current Plan, etc.
 - You relay the form to the user, fill what you know, ask for the rest
+- Submit via `pine_send_form_response` with the message_id and field values
 - Pine may send more questions — keep answering
 
 ### Phase 3: Billing Event (determines how the task starts)
@@ -121,14 +137,27 @@ the billing event itself:
 
 Once the task is running, Pine continues sending events. **Relay ALL important updates
 to the user** — during task execution, the user needs to know what's happening:
-- **Three-party call requests**: URGENT. Tell the user to answer their phone immediately.
-  Include the caller ID number so they know which call to pick up.
-- **Interactive auth (OTP)**: Ask the user for the code and relay it via `pine_send_message`.
-- **Scheduling confirmation**: The user must confirm availability.
-- **Computer use intervention**: Pine is using a computer (browser) and needs the user's
+- **Three-party call requests** (`[Three-way call]`): URGENT. Tell the user to answer
+  their phone immediately. Include the caller ID number so they know which call to pick up.
+- **Interactive auth / OTP** (`[AUTH NEEDED]`): The event includes `verification_types`
+  (e.g. `otp`, `verbal_authorization`, `security_questions`) and a `confirmation_id`.
+  Ask the user for the required data, then submit via `pine_send_auth_confirmation`.
+  **NEVER guess OTPs, PINs, or security answers.**
+- **Location requests** (`[Location needed]`): Ask the user for their location coordinates,
+  then submit via `pine_send_location_response`.
+- **Location selection** (`[Location selection]`): Pine presents location options (e.g.
+  restaurants, stores) for the user to choose from. When relaying these to the user,
+  always include the **name, full address, and a Google Maps link** for each option
+  (format: `https://www.google.com/maps/search/?api=1&query=NAME+ADDRESS`). This helps
+  the user evaluate the options. After the user picks, submit via
+  `pine_send_location_selection`.
+- **Scheduling / call reminders**: The user must confirm availability. Use
+  `pine_update_call_reminder` to reschedule or cancel a scheduled call.
+- **Computer use intervention** (`[Action needed — computer use]`): Pine needs the user's
   help — e.g., CAPTCHA, 2FA on a website, or a step Pine can't automate. Tell the user
   to open the Pine web session and take over the computer directly from there.
-- **Task interruption**: Pine may pause to ask follow-up questions — answer them.
+- **Task interruption**: Pine may pause to ask follow-up questions — answer them via
+  `pine_send_message`.
 - **Status updates from Pine** (e.g., "I'm on the line with Bank of America", "calling
   you now", "went to voicemail"): Relay these to the user so they know what's going on.
 
@@ -142,12 +171,13 @@ When done, you receive `[Task complete]` with a summary of results and savings.
 
 ## Responding to Forms
 
-When Pine sends a form (marked `[FORM — ACTION REQUIRED]`), decide whether you can fill
-it yourself or need to ask the user:
+When Pine sends a form (marked `[FORM — ACTION REQUIRED]`), the event includes a
+`message_id` and a list of fields with their types and options. Decide whether you can
+fill it yourself or need to ask the user:
 
 - **If you can confidently fill ALL fields** from information the user already provided
   (name, address, phone, account numbers, etc.), submit the form directly via
-  `pine_send_message` without asking. Tell the user what you submitted.
+  `pine_send_form_response` without asking. Tell the user what you submitted.
 - **If ANY field is uncertain or unknown** — especially preferences, strategy choices,
   or information the user hasn't mentioned — ALWAYS ask the user for those fields before
   submitting.
@@ -164,14 +194,18 @@ the remaining fields.
 
 ### Submitting the form
 
-Send pure JSON to Pine via `pine_send_message` — a single `{"Key": "Value"}` object
-where each key matches a field name exactly.
+Use `pine_send_form_response` with:
+- `session_id`: the Pine session
+- `message_id`: from the `[FORM — ACTION REQUIRED]` event (or `"0"` to use the most
+  recent form automatically)
+- `form_data`: a `{"field_name": "value"}` object where each key matches a field name exactly
 
+Example:
 ```json
 {"Full Name on Account": "John Doe", "Service Address": "123 Main St", "Phone Number": "+14155551234"}
 ```
 
-Rules for form values:
+Rules for form_data values:
 - **Text / number fields**: plain string values — `"Current Monthly Bill": "89.99"`
 - **Single-select fields**: the exact option label — `"Internet Plan": "Performance Pro 200Mbps"`
 - **Multi-select / array fields**: JSON-stringify the array — `"Negotiation Flexibility": "[\"Switch providers\",\"Cancel service\"]"`
@@ -186,6 +220,8 @@ For tasks like bill disputes, the user may need to upload evidence (bills, scree
    - Pass the `session_id`, a `content` message, and the `attachments` array from step 1
    - Example: upload returns `[{"id": "abc123", "name": "bill.pdf", ...}]`,
      then call `pine_send_message` with `attachments: [{"id": "abc123", "name": "bill.pdf", ...}]`
+3. If the wrong file was uploaded, use `pine_delete_attachment` with the attachment ID to
+   remove it before sending.
 
 ## Handling Unknown Events
 
@@ -200,7 +236,8 @@ The openclaw-pine plugin **automatically filters events** before they reach you:
 - **Work logs, thinking steps, message status, title updates, and `task_ready` state** are
   silently filtered by the plugin. They do NOT trigger your turn and you never see them.
 - **Only actionable events reach you**: text messages, forms, billing events (payment/credits),
-  task_finished, errors, auth confirmations, three-way calls.
+  task_finished, errors, auth confirmations, three-way calls, location requests,
+  location selections, computer use interventions, call reminders.
 
 ## CRITICAL: When to Respond vs. Stay Silent
 
@@ -209,12 +246,13 @@ Pine Assistant will acknowledge your reply, which triggers another reply from yo
 **infinite loop**.
 
 ### ASK THE HUMAN USER FIRST when:
-- Pine sends a **form** with fields you can't confidently fill — ask the user for the unknown fields, then submit
+- Pine sends a **form** (`[FORM — ACTION REQUIRED]`) with fields you can't confidently fill — ask the user, then submit via `pine_send_form_response`
 - Pine asks a **question with choices/preferences** — the user must decide, not you
-- Pine asks for a **one-time password (OTP)** or verification code
-- Pine asks for **authentication information** (PINs, security answers)
-- Pine requests a **three-party call** — tell the user to answer their phone
-- Pine asks for **scheduling confirmation** — the user must be available
+- Pine sends `[AUTH NEEDED]` requesting an OTP, PIN, or security answer — ask the user, then submit via `pine_send_auth_confirmation`
+- Pine sends `[Location needed]` — ask the user for coordinates, then submit via `pine_send_location_response`
+- Pine sends `[Location selection]` with options — present each option with its name, address, and Google Maps link, then submit the user's choice via `pine_send_location_selection`
+- Pine requests a **three-party call** (`[Three-way call]`) — tell the user to answer their phone immediately
+- Pine asks for **scheduling confirmation** — the user must be available. Use `pine_update_call_reminder` to reschedule if needed.
 - Pine asks for information you were **not given** by the user
 - **NEVER fill forms autonomously with guessed preferences.** Wrong answers will cause the task to fail.
 

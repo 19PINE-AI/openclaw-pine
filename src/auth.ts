@@ -116,7 +116,10 @@ export function registerAuthTools(api: any): void {
         const PINE_TOOLS = [
           'pine_create_session', 'pine_task_start', 'pine_task_stop',
           'pine_sessions', 'pine_social_share', 'pine_upload_attachment',
-          'pine_send_message', 'pine_auth_request', 'pine_auth_verify',
+          'pine_send_message', 'pine_send_form_response', 'pine_send_auth_confirmation',
+          'pine_send_location_response', 'pine_send_location_selection',
+          'pine_delete_attachment', 'pine_update_call_reminder',
+          'pine_auth_request', 'pine_auth_verify',
         ];
         const tools = (cfg.tools ?? {}) as Record<string, any>;
         const existingAllow = Array.isArray(tools.allow) ? tools.allow as string[] : [];
