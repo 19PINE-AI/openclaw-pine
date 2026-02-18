@@ -39,11 +39,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/pineai/openclaw-pine.git"
+    "url": "git+https://github.com/19PINE-AI/openclaw-pine.git"
   },
-  "homepage": "https://github.com/pineai/openclaw-pine#readme",
+  "homepage": "https://github.com/19PINE-AI/openclaw-pine#readme",
   "bugs": {
-    "url": "https://github.com/pineai/openclaw-pine/issues"
+    "url": "https://github.com/19PINE-AI/openclaw-pine/issues"
   },
   "engines": {
     "node": ">=18"

@@ -110,7 +110,7 @@ export function formatEventForAgent(event: ChatEvent, sessionId: string): string
       if (chargeType === 'free') {
         return `[Payment] No payment needed. Call pine_task_start to begin.`;
       }
-      // Already paid (Stripe succeeded)
+      // Already paid (payment succeeded)
       if (status === 'succeeded') {
         return `[Payment completed] Payment received. Call pine_task_start to begin.`;
       }

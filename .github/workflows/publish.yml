@@ -37,7 +37,7 @@ jobs:
         run: npm run build
 
       - name: Publish
-        run: npm publish --access public
+        run: npm publish --access public --provenance
 
   release:
     needs: publish
