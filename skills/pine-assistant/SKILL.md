@@ -40,6 +40,35 @@ active session — the user may have several running concurrently.
 - **Do NOT** include Pine internal details (work log steps, thinking status) in messages
   to the user. Only relay questions that need answers, payment info, and results.
 
+## CRITICAL: Always look up active sessions first
+
+**NEVER claim you don't know about a session or task.** Before creating a new session,
+answering questions about Pine tasks, or saying you have no context, you MUST call
+`pine_sessions({ action: "list" })` to check all active sessions. This is mandatory —
+the user expects you to be aware of all their Pine tasks at all times.
+
+**Mandatory session lookup triggers — call `pine_sessions({ action: "list" })` when:**
+- The user mentions anything that could relate to a Pine task (a company name, account,
+  refund, call, booking, etc.)
+- The user asks you to do something that Pine could handle — check if a session already
+  exists for it before creating a new one
+- The user asks about progress, status, or follow-up on any task
+- You receive a Pine event and need to understand the broader context
+- You are about to create a new session — verify no existing session covers the same task
+
+**NEVER do any of these without listing sessions first:**
+- Say "I don't have context about that" or "Can you remind me?"
+- Create a duplicate session for a task that already exists
+- Assume a task doesn't exist because you don't remember it
+
+If the user mentions something and you find a matching session:
+- If the session is still **active** (state is `chat`, `in_progress`, etc.) → resume it.
+  Call `pine_sessions({ action: "history", session_id })` to catch up on its state.
+- If the session is **finished** (state is `completed`, `finished`, `cancelled`, etc.) →
+  do NOT continue in that session. Instead, read its history for context (relevant details,
+  prior outcomes, what was tried), then create a **new session** and reference what you
+  learned. This gives Pine a fresh task context while preserving continuity for the user.
+
 ## Multi-session awareness
 
 The user may have multiple Pine tasks running at the same time (e.g., one session calling
@@ -47,8 +76,8 @@ a consulate, another negotiating a bill). You MUST keep them separate:
 
 1. **Read the `[Pine session: ...]` header** on every inbound event to identify the session.
 2. **Use the correct `session_id`** in every tool call — do not mix up sessions.
-3. **Use `pine_sessions({ action: "list" })`** to see all active sessions and which user
-   channel each is linked to (the `tracked_channel` field).
+3. **Use `pine_sessions({ action: "list" })`** liberally — call it whenever there is any
+   doubt about which session the user is referring to, or to refresh your memory.
 4. When the user asks about "my Pine task" or "how's that call going", use the session
    list to find the right session. If ambiguous, ask the user which task they mean.
 5. When the user asks from a different channel (e.g., they started a task via TUI but
@@ -83,17 +112,29 @@ come back here.
 
 ## Resuming / following up on an existing session
 
-If the user mentions an existing Pine session, or you need to follow up on a previous task:
+If the user mentions anything that could relate to an existing Pine task — a company name,
+an account, a task description, or even vague references like "that refund" or "the call":
 
-1. Call `pine_sessions({ action: "list" })` to find the session. The response includes
-   `tracked_channel` info showing which user channel each session is linked to.
-2. Call `pine_sessions({ action: "history", session_id: "..." })` to fetch message history
-   and automatically join the session for live events.
-3. Read the history to understand the current state, then continue from where it left off.
+1. **Always** call `pine_sessions({ action: "list" })` to find matching sessions. The
+   response includes `tracked_channel` info showing which user channel each session is
+   linked to. Search by title, description, or any keyword the user mentioned.
+2. Check the session's **state**:
+   - **Active** (`chat`, `in_progress`, etc.) → call
+     `pine_sessions({ action: "history", session_id: "..." })` to fetch message history
+     and join for live events. Continue from where it left off.
+   - **Finished** (`completed`, `finished`, `cancelled`, etc.) → the session is done.
+     Read its history for context, but do NOT send new messages to it. If the user wants
+     to retry or continue the same task, create a **new session** and include relevant
+     context from the old one in your first message to Pine.
+3. Read the history to understand the current state, then act accordingly.
 
-The `history` action also joins the session, so future events will arrive automatically.
-You can also call `pine_sessions({ action: "join", session_id: "..." })` to subscribe to
-events without fetching history.
+**Never say "I don't have context" or "Can you remind me?"** — the session list is
+always available to you. Look it up.
+
+For active sessions, the `history` action also joins the session, so future events will
+arrive automatically. You can also call
+`pine_sessions({ action: "join", session_id: "..." })` to subscribe to events without
+fetching history.
 
 This works even when the user follows up from a **different channel** than where the
 session was created (e.g., started via TUI, following up on WhatsApp).
@@ -112,12 +153,19 @@ You only receive actionable events that need your attention.
 
 ## The Complete Flow
 
-### Phase 1: Create Session & Send Request
+### Phase 1: Check Existing Sessions, Then Create if Needed
 
-1. Call `pine_create_session` to start a new session.
-2. Send the user's request as a message via `pine_send_message`.
-3. Tell the user the session link so they can follow along.
-4. **Do NOT ask "want me to start?" or hand back control.** Continue handling Pine events
+1. **First**, call `pine_sessions({ action: "list" })` to check whether a session for
+   this task already exists. Match by topic, company name, or description.
+   - If an existing **active** session matches → resume it (go to "Resuming / following up").
+   - If an existing session matches but is **finished** → read its history for context
+     (what was tried, outcomes, relevant details), then create a new session below and
+     include that context in your first message to Pine.
+   - If no match → proceed to create a new session.
+2. Call `pine_create_session` to start a new session.
+3. Send the user's request as a message via `pine_send_message`.
+4. Tell the user the session link so they can follow along.
+5. **Do NOT ask "want me to start?" or hand back control.** Continue handling Pine events
    autonomously as they arrive.
 
 ### Phase 2: Information Gathering (events arrive automatically)
@@ -294,6 +342,9 @@ Pine Assistant will acknowledge your reply, which triggers another reply from yo
 
 ## Important Guidelines
 
+- **Always check sessions first**: When in doubt, call `pine_sessions({ action: "list" })`.
+  It costs nothing and prevents duplicate sessions, lost context, and confused replies.
+  Treat it as your memory — you should call it at the start of any Pine-related interaction.
 - **Gather information upfront**: Before starting a task, collect as much as possible
   from the user — account numbers, PINs, addresses, target outcomes, acceptable ranges,
   walk-away conditions. This reduces back-and-forth with Pine Assistant.
