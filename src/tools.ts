@@ -23,7 +23,7 @@
 import { Type } from '@sinclair/typebox';
 import { PineAI } from 'pine-assistant';
 import type { PineGateway } from './gateway.js';
-import { trackSession, resolveLastTo } from './session-tracker.js';
+import { trackSession, resolveLastTo, getTrackedChannel } from './session-tracker.js';
 
 /** The subset of OpenClawPluginToolContext we consume. */
 export interface ToolFactoryContext {
@@ -283,12 +283,18 @@ function makePineSessions(
             const result = await client.sessions.list({ limit: 20 });
             return textResult({
               total: result.total,
-              sessions: result.sessions.map((s) => ({
-                id: s.id,
-                title: s.title,
-                state: s.state,
-                updated_at: s.updated_at,
-              })),
+              sessions: result.sessions.map((s) => {
+                const tracked = getTrackedChannel(s.id);
+                return {
+                  id: s.id,
+                  title: s.title,
+                  state: s.state,
+                  updated_at: s.updated_at,
+                  tracked_channel: tracked
+                    ? { channel: tracked.channel, sessionKey: tracked.sessionKey }
+                    : null,
+                };
+              }),
             });
           }
           case 'get': {
@@ -318,7 +324,7 @@ function makePineSessions(
             return textResult({
               success: true,
               session_id: params.session_id,
-              message: 'Joined session. Future events will arrive as inbound messages on the openclaw-pine channel.',
+              message: `Joined session. Future events will arrive as inbound messages prefixed with [Pine session: ${params.session_id}].`,
             });
           }
           case 'delete': {

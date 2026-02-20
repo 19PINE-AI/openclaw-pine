@@ -67,11 +67,6 @@ export function removeSession(pineSessionId: string): void {
   }
 }
 
-/** Clear all tracked sessions (e.g., on gateway stop). */
-export function clearAllSessions(): void {
-  saveStore({});
-}
-
 /**
  * Resolve the `lastTo` (outbound target) from the session store for a given session key.
  *

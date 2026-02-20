@@ -1,14 +1,17 @@
 /**
- * openclaw-pine — Channel plugin for Pine Assistant.
+ * openclaw-pine — Plugin for Pine Assistant.
  *
- * Registers Pine Assistant as a channel (like Telegram). The plugin maintains a persistent
- * Socket.IO connection, receives Pine Assistant events (questions, forms, work logs, state
- * changes), and routes them as inbound messages to the OpenClaw agent.
+ * Registers Pine Assistant as a session-based service (no channel outbound). The plugin
+ * maintains a persistent Socket.IO connection, receives Pine events (questions, forms,
+ * state changes), and routes them as inbound messages to the OpenClaw agent with session
+ * context prefixed to every event.
+ *
+ * All communication TO Pine must go through session-specific tools (pine_send_message,
+ * pine_send_form_response, etc.) — the plugin does not expose a channel outbound adapter.
  *
  * Reply routing: The plugin tracks the real user's channel (e.g., Telegram) via the
- * session tracker (populated when Pine tools are called from a user channel). When the
- * agent's reply needs to reach the user, the deliver callback invokes the gateway's
- * message tool via HTTP to send to the tracked channel.
+ * session tracker. When the agent's text reply needs to reach the user, the deliver
+ * callback invokes the gateway's message tool via HTTP to send to the tracked channel.
  *
  * Lifecycle tools: pine_create_session, pine_task_start, pine_task_stop, pine_sessions
  * Auth tools: pine_auth_request, pine_auth_verify
@@ -159,9 +162,10 @@ export default function register(api: any) {
            * HTTP API to send to the user's channel (e.g., Telegram).
            */
           const dispatchToAgent = async (sessionKey: string, text: string) => {
-            ctx.log?.info?.(`[openclaw-pine] dispatchToAgent: sessionKey=${sessionKey}, text=${text.slice(0, 120)}`);
+            const sessionId = sessionKey.replace(/^openclaw-pine:/, '');
+            const textWithContext = `[Pine session: ${sessionId}]\n${text}`;
+            ctx.log?.info?.(`[openclaw-pine] dispatchToAgent: sessionKey=${sessionKey}, text=${textWithContext.slice(0, 120)}`);
             try {
-              const sessionId = sessionKey.replace(/^openclaw-pine:/, '');
               const tracked = getTrackedChannel(sessionId);
 
               // Resolve routing: dispatch to user's session if tracked, else Pine session
@@ -184,10 +188,10 @@ export default function register(api: any) {
               const toField = tracked?.to || sessionKey;
 
               const ctxPayload = channelRuntime.reply.finalizeInboundContext({
-                Body: text,
-                BodyForAgent: text,
-                RawBody: text,
-                CommandBody: text,
+                Body: textWithContext,
+                BodyForAgent: textWithContext,
+                RawBody: textWithContext,
+                CommandBody: textWithContext,
                 From: sessionKey,
                 To: toField,
                 SessionKey: route.sessionKey,
@@ -217,9 +221,7 @@ export default function register(api: any) {
                       ctx.log?.info?.(`[openclaw-pine] delivering to user: ${tracked.channel}:${target} text=${payload.text.slice(0, 80)}`);
                       await sendViaGateway(gwAccess, tracked.channel, target, payload.text, ctx.log);
                     } else {
-                      // Fallback: send to Pine
-                      ctx.log?.info?.(`[openclaw-pine] fallback deliver to Pine: text=${payload.text.slice(0, 80)}`);
-                      gateway.sendMessage(sessionId, payload.text);
+                      ctx.log?.info?.(`[openclaw-pine] no tracked channel for session ${sessionId}, dropping agent reply (use pine_send_message to talk to Pine)`);
                     }
                   },
                 },
@@ -240,31 +242,9 @@ export default function register(api: any) {
           gateway.stop();
         },
       },
-      outbound: {
-        deliveryMode: 'direct' as const,
-        sendText: async (ctx: { to: string; text: string }) => {
-          const sessionId = ctx.to.replace(/^openclaw-pine:/, '');
-          await gateway.sendMessage(sessionId, ctx.text);
-          return { ok: true };
-        },
-        sendPayload: async (ctx: { to: string; text: string; payload?: { type?: string; data?: unknown } }) => {
-          const sessionId = ctx.to.replace(/^openclaw-pine:/, '');
-          const payload = ctx.payload as { type?: string; data?: Record<string, unknown>; attachments?: unknown[] } | undefined;
-
-          if (ctx.text.startsWith('{')) {
-            try {
-              const formData = JSON.parse(ctx.text);
-              gateway.sendFormResponse(sessionId, '0', formData);
-              return { ok: true };
-            } catch { /* not JSON, send as text */ }
-          }
-
-          await gateway.sendMessage(sessionId, ctx.text, {
-            attachments: payload?.attachments,
-          });
-          return { ok: true };
-        },
-      },
+      // No outbound adapter — Pine is not a channel you send messages to.
+      // All communication with Pine must go through session-specific tools
+      // (pine_send_message, pine_send_form_response, etc.).
     },
   });
 

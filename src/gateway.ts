@@ -15,7 +15,7 @@ import {
 } from 'pine-assistant';
 import type { PineConfig } from './types.js';
 import { formatEventForAgent } from './event-formatter.js';
-import { removeSession, clearAllSessions } from './session-tracker.js';
+import { removeSession } from './session-tracker.js';
 
 export interface GatewayContext {
   config: PineConfig;
@@ -263,7 +263,9 @@ export class PineGateway {
     this.lastFormMessageId.clear();
     this.workLogBuffer.clear();
     this.dispatchedNotifs.clear();
-    clearAllSessions();
+    // Do NOT clear session-to-channel mappings here — they must survive restarts
+    // so events from active Pine sessions can still route to the user's channel.
+    // Individual sessions are cleaned up by removeSession() on terminal states.
     this.client?.disconnect();
     this.client = null;
     this.gatewayCtx = null;

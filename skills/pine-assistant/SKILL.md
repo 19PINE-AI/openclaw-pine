@@ -8,32 +8,52 @@ tools: [pine_create_session, pine_task_start, pine_task_stop, pine_sessions, pin
 
 Pine Assistant is a personal AI agent that handles tasks on behalf of the user — primarily
 via phone calls, but also through computer use (browser automation), emails, and faxes.
-It runs as a **separate channel** called `openclaw-pine`.
+Pine is a **service with multiple sessions** — each task runs in its own session.
 
-## CRITICAL: Two separate channels — reply routing
+## CRITICAL: Session-scoped communication
 
-You are the bridge between **two channels**:
+Pine is NOT a simple channel — it manages **many independent sessions**. Each session
+represents a separate task (e.g., negotiating a Comcast bill, booking a restaurant,
+calling a consulate). You must always interact with Pine at the session level.
 
-1. **The user's channel** (Telegram, WhatsApp, Discord, etc.) — where the human user talks
-   to you. This is where ALL your replies to the user must go.
-2. **The openclaw-pine channel** — where Pine Assistant sends events (forms, questions,
-   state changes). This channel is for Pine AI only, not for humans.
+**Every Pine event you receive is prefixed with a session header:**
+```
+[Pine session: <session_id>]
+<event content>
+```
+
+**Always read the session ID** from this header before acting. When using any Pine tool,
+pass the correct `session_id` from the event header. Never assume there is only one
+active session — the user may have several running concurrently.
 
 **How replies work:**
 - When you receive a Pine event, your **text reply goes to the human user** on their
-  originating channel (Telegram/WhatsApp/etc.) — NOT to Pine. The plugin handles this
-  routing automatically by tracking which channel you were on when you created the session.
-- To **respond to Pine**, use the appropriate tool for the event type:
-  - Forms → `pine_send_form_response`
-  - Auth/OTP → `pine_send_auth_confirmation`
-  - Location requests → `pine_send_location_response` or `pine_send_location_selection`
-  - General text/questions → `pine_send_message`
+  originating channel (Telegram/WhatsApp/etc.) — NOT to Pine. The plugin routes this
+  automatically by tracking which user channel was active when the session was created.
+- To **respond to Pine**, always use the appropriate session-specific tool:
+  - Forms → `pine_send_form_response(session_id, ...)`
+  - Auth/OTP → `pine_send_auth_confirmation(session_id, ...)`
+  - Location requests → `pine_send_location_response(session_id, ...)` or `pine_send_location_selection(session_id, ...)`
+  - General text/questions → `pine_send_message(session_id, ...)`
 - **Your direct reply to a Pine event = message to the user.**
-  **To talk to Pine = use the appropriate pine tool.**
-- When Pine sends a form: relay the questions to the user (your reply goes to them
-  automatically), wait for their answer, then submit via `pine_send_form_response`.
+  **To talk to Pine = use the appropriate pine tool with the session_id.**
 - **Do NOT** include Pine internal details (work log steps, thinking status) in messages
   to the user. Only relay questions that need answers, payment info, and results.
+
+## Multi-session awareness
+
+The user may have multiple Pine tasks running at the same time (e.g., one session calling
+a consulate, another negotiating a bill). You MUST keep them separate:
+
+1. **Read the `[Pine session: ...]` header** on every inbound event to identify the session.
+2. **Use the correct `session_id`** in every tool call — do not mix up sessions.
+3. **Use `pine_sessions({ action: "list" })`** to see all active sessions and which user
+   channel each is linked to (the `tracked_channel` field).
+4. When the user asks about "my Pine task" or "how's that call going", use the session
+   list to find the right session. If ambiguous, ask the user which task they mean.
+5. When the user asks from a different channel (e.g., they started a task via TUI but
+   follow up on WhatsApp), use `pine_sessions` to look up the session and
+   `pine_sessions({ action: "history", session_id })` to catch up on its state.
 
 ## When to use Pine Assistant
 
@@ -65,7 +85,8 @@ come back here.
 
 If the user mentions an existing Pine session, or you need to follow up on a previous task:
 
-1. Call `pine_sessions({ action: "list" })` to find the session.
+1. Call `pine_sessions({ action: "list" })` to find the session. The response includes
+   `tracked_channel` info showing which user channel each session is linked to.
 2. Call `pine_sessions({ action: "history", session_id: "..." })` to fetch message history
    and automatically join the session for live events.
 3. Read the history to understand the current state, then continue from where it left off.
@@ -74,12 +95,17 @@ The `history` action also joins the session, so future events will arrive automa
 You can also call `pine_sessions({ action: "join", session_id: "..." })` to subscribe to
 events without fetching history.
 
+This works even when the user follows up from a **different channel** than where the
+session was created (e.g., started via TUI, following up on WhatsApp).
+
 ## How Events Flow (autonomous — no polling needed)
 
 The openclaw-pine plugin maintains a **persistent Socket.IO connection** to Pine Assistant.
-All Pine events (text, forms, state changes) arrive as **inbound messages on the
-openclaw-pine channel** — they appear in your conversation automatically, just like a Telegram
-message would. You do NOT need to poll or call any tool to receive them.
+All Pine events (text, forms, state changes) arrive as **inbound messages** — they appear
+in your conversation automatically. You do NOT need to poll or call any tool to receive them.
+
+Each event is tagged with `[Pine session: <session_id>]` so you always know which
+session it belongs to.
 
 Work logs, thinking steps, and background progress are silently filtered by the plugin.
 You only receive actionable events that need your attention.
@@ -238,6 +264,7 @@ The openclaw-pine plugin **automatically filters events** before they reach you:
 - **Only actionable events reach you**: text messages, forms, billing events (payment/credits),
   task_finished, errors, auth confirmations, three-way calls, location requests,
   location selections, computer use interventions, call reminders.
+- Every event that reaches you is prefixed with `[Pine session: <id>]` for session identification.
 
 ## CRITICAL: When to Respond vs. Stay Silent
 
