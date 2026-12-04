@@ -4,8 +4,85 @@
   "version": "0.4.1",
   "description": "Pine Assistant handles tasks on your behalf via phone calls, computer use, email, and fax — customer service, reservations, personal calls, outreach, and more.",
   "channels": [
-    "pine"
+    "openclaw-pine"
   ],
+  "channelConfigs": {
+    "openclaw-pine": {
+      "label": "Pine Assistant",
+      "description": "Pine Assistant session events (calls, email, forms) delivered to the agent",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "description": "Pine access token (from email verification)"
+          },
+          "user_id": {
+            "type": "string",
+            "description": "Pine user ID"
+          },
+          "base_url": {
+            "type": "string",
+            "description": "Pine AI base URL",
+            "default": "https://www.19pine.ai"
+          },
+          "ready_timeout_ms": {
+            "type": "integer",
+            "minimum": 1000,
+            "description": "How long to wait for the Pine backend 'ready' event when connecting (ms)",
+            "default": 30000
+          },
+          "accounts": {
+            "type": "object",
+            "description": "Per-account Pine credentials keyed by account id",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "access_token": {
+                  "type": "string",
+                  "description": "Pine access token (from email verification)"
+                },
+                "user_id": {
+                  "type": "string",
+                  "description": "Pine user ID"
+                },
+                "base_url": {
+                  "type": "string",
+                  "description": "Pine AI base URL",
+                  "default": "https://www.19pine.ai"
+                },
+                "ready_timeout_ms": {
+                  "type": "integer",
+                  "minimum": 1000,
+                  "description": "How long to wait for the Pine backend 'ready' event when connecting (ms)",
+                  "default": 30000
+                }
+              }
+            }
+          }
+        }
+      },
+      "uiHints": {
+        "access_token": {
+          "label": "Pine Access Token",
+          "placeholder": "From pine auth or developers.19pine.ai",
+          "sensitive": true
+        },
+        "user_id": {
+          "label": "Pine User ID",
+          "placeholder": "Your Pine AI user ID"
+        },
+        "base_url": {
+          "label": "Base URL",
+          "advanced": true
+        },
+        "ready_timeout_ms": {
+          "label": "Ready timeout (ms)",
+          "advanced": true
+        }
+      }
+    }
+  },
   "configSchema": {
     "type": "object",
     "properties": {
@@ -21,6 +98,12 @@
         "type": "string",
         "description": "Pine AI base URL",
         "default": "https://www.19pine.ai"
+      },
+      "ready_timeout_ms": {
+        "type": "integer",
+        "minimum": 1000,
+        "description": "How long to wait for the Pine backend 'ready' event when connecting (ms)",
+        "default": 30000
       }
     },
     "required": []
@@ -38,7 +121,30 @@
     "base_url": {
       "label": "Base URL",
       "advanced": true
+    },
+    "ready_timeout_ms": {
+      "label": "Ready timeout (ms)",
+      "advanced": true
     }
+  },
+  "contracts": {
+    "tools": [
+      "pine_create_session",
+      "pine_task_start",
+      "pine_task_stop",
+      "pine_social_share",
+      "pine_upload_attachment",
+      "pine_send_message",
+      "pine_sessions",
+      "pine_send_form_response",
+      "pine_send_auth_confirmation",
+      "pine_send_location_response",
+      "pine_send_location_selection",
+      "pine_delete_attachment",
+      "pine_update_call_reminder",
+      "pine_auth_request",
+      "pine_auth_verify"
+    ]
   },
   "skills": [
     "skills/pine-assistant",

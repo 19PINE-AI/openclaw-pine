@@ -17,10 +17,16 @@ Add to your OpenClaw config:
 
 ```yaml
 channels:
-  pine:
+  openclaw-pine:
     access_token: "your-pine-access-token"
     user_id: "your-pine-user-id"
+    # ready_timeout_ms: 30000  # optional: wait for the Pine `ready` event on connect
 ```
+
+(`plugins.entries.openclaw-pine.config` with the same keys also works.)
+
+`openclaw.plugin.json` declares every agent tool in `contracts.tools`, which OpenClaw
+2026.10+ requires before a plugin may register tools; older releases ignore the field.
 
 Or use the auth tools:
 - `pine_auth_request` — send verification code

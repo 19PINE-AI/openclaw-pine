@@ -37,5 +37,8 @@ jobs:
           test -f dist/index.js || (echo "Missing dist/index.js" && exit 1)
           test -f dist/index.d.ts || (echo "Missing dist/index.d.ts" && exit 1)
 
+      - name: Test
+        run: node --test tests/plugin.test.mjs
+
       - name: Check package contents
         run: npm pack --dry-run
