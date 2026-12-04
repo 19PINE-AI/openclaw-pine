@@ -6,6 +6,16 @@ export interface PineConfig {
   access_token: string;
   user_id: string;
   base_url?: string;
+  /** How long to wait for the Pine backend `ready` event on connect (ms). */
+  ready_timeout_ms?: number;
+}
+
+/** Default wait for the Pine `ready` event. The SDK default (15s) is too tight for slow links. */
+export const DEFAULT_READY_TIMEOUT_MS = 30_000;
+
+function parseReadyTimeout(value: unknown): number | undefined {
+  const n = typeof value === 'string' ? Number(value) : value;
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
 /** Resolve config from OpenClaw config object.
@@ -26,6 +36,7 @@ export function resolvePineConfig(cfg: Record<string, unknown>, accountId?: stri
       access_token: (pluginConfig.access_token as string) ?? '',
       user_id: (pluginConfig.user_id as string) ?? '',
       base_url: (pluginConfig.base_url as string) ?? 'https://www.19pine.ai',
+      ready_timeout_ms: parseReadyTimeout(pluginConfig.ready_timeout_ms),
     };
   }
 
@@ -40,5 +51,6 @@ export function resolvePineConfig(cfg: Record<string, unknown>, accountId?: stri
     access_token: (channelAccount?.access_token as string) ?? '',
     user_id: (channelAccount?.user_id as string) ?? '',
     base_url: (channelAccount?.base_url as string) ?? 'https://www.19pine.ai',
+    ready_timeout_ms: parseReadyTimeout(channelAccount?.ready_timeout_ms ?? chCfg?.ready_timeout_ms),
   };
 }

@@ -17,7 +17,7 @@
  * Auth tools: pine_auth_request, pine_auth_verify
  */
 
-import { PineGateway } from './gateway.js';
+import { PineGateway, waitForAbort } from './gateway.js';
 import { registerTools } from './tools.js';
 import { registerAuthTools, registerAuthCommands } from './auth.js';
 import { resolvePineConfig } from './types.js';
@@ -109,6 +109,9 @@ export default function register(api: any) {
       id: 'openclaw-pine',
       meta: {
         label: 'Pine Assistant',
+        selectionLabel: 'Pine Assistant',
+        docsPath: '/channels/openclaw-pine',
+        blurb: 'Pine Assistant contacts customer service and businesses for you via calls, email, and chat.',
         icon: '🌲',
       },
       capabilities: {
@@ -237,6 +240,12 @@ export default function register(api: any) {
             dispatchToAgent,
             log: ctx.log,
           });
+
+          // startAccount must stay pending for the lifetime of the account.
+          // OpenClaw 2026.10+ treats a resolved startAccount as the channel
+          // exiting ("channel exited without an error") and restarts it, which
+          // reconnected the socket in a loop.
+          await waitForAbort(ctx.abortSignal);
         },
         stopAccount: async () => {
           gateway.stop();

@@ -13,7 +13,7 @@ import {
   S2CEvent,
   type ChatEvent,
 } from 'pine-assistant';
-import type { PineConfig } from './types.js';
+import { DEFAULT_READY_TIMEOUT_MS, type PineConfig } from './types.js';
 import { formatEventForAgent } from './event-formatter.js';
 import { removeSession } from './session-tracker.js';
 
@@ -39,6 +39,29 @@ const SILENT_EVENT_TYPES: Set<string> = new Set([
   S2CEvent.SESSION_ACTION_STATUS,
 ]);
 
+/**
+ * Settle with `promise`, or resolve early once `signal` aborts so shutdown never
+ * waits out the SDK's ready timeout. A late rejection is swallowed.
+ */
+function untilAborted(promise: Promise<void>, signal: AbortSignal): Promise<void> {
+  promise.catch(() => { /* observed via race below, or irrelevant after abort */ });
+  if (signal.aborted) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => resolve();
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      () => { signal.removeEventListener('abort', onAbort); resolve(); },
+      (err) => { signal.removeEventListener('abort', onAbort); reject(err); },
+    );
+  });
+}
+
+/** Resolve when `signal` aborts (immediately if it already has). */
+export function waitForAbort(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+}
+
 export class PineGateway {
   private client: PineAI | null = null;
   private activeSessions = new Set<string>();
@@ -51,23 +74,52 @@ export class PineGateway {
   private gatewayCtx: GatewayContext | null = null;
   /** Dedup set for notification-fetched messages to avoid double dispatch. */
   private dispatchedNotifs = new Set<string>();
+  /** Bumped on every stop() so listen loops from an earlier connection exit. */
+  private generation = 0;
 
   async start(ctx: GatewayContext): Promise<void> {
     const { config, abortSignal, log } = ctx;
+    if (abortSignal.aborted) return;
+
+    // The host may restart an account without calling stopAccount first. Never
+    // keep two sockets (or two sets of listeners) for the same gateway.
+    if (this.client) this.stop();
+    this.aborted = false;
     this.gatewayCtx = ctx;
 
-    this.client = new PineAI({
+    const client = new PineAI({
       accessToken: config.access_token,
       userId: config.user_id,
       baseUrl: config.base_url,
+      readyTimeout: config.ready_timeout_ms ?? DEFAULT_READY_TIMEOUT_MS,
     });
+    this.client = client;
+
+    // Only tear down the client this run created: a stale signal from an
+    // earlier run must not disconnect a newer one.
+    const onAbort = () => {
+      if (this.client !== client) return;
+      this.aborted = true;
+      this.stop();
+    };
+    abortSignal.addEventListener('abort', onAbort, { once: true });
 
     log?.info('Pine Assistant: connecting...');
-    await this.client.connect();
+    try {
+      await untilAborted(client.connect(), abortSignal);
+    } catch (err) {
+      abortSignal.removeEventListener('abort', onAbort);
+      // Release the socket: on connect_error socket.io would otherwise keep
+      // reconnecting in the background after we report the failure.
+      if (this.client === client) this.stop();
+      else client.disconnect();
+      throw err;
+    }
+    if (this.client !== client) return; // aborted or superseded while connecting
     log?.info('Pine Assistant: connected, ready event received');
 
     try {
-      const { sessions } = await this.client.sessions.list({ limit: 50 });
+      const { sessions } = await client.sessions.list({ limit: 50 });
       const active = sessions.filter((s) =>
         ['chat', 'task_ready', 'task_processing', 'task_interrupted'].includes(s.state),
       );
@@ -78,11 +130,6 @@ export class PineGateway {
     } catch (err) {
       log?.error(`Pine Assistant: failed to list/join sessions: ${(err as Error).message}`);
     }
-
-    abortSignal.addEventListener('abort', () => {
-      this.aborted = true;
-      this.stop();
-    });
   }
 
   async joinSession(sessionId: string): Promise<void> {
@@ -108,11 +155,15 @@ export class PineGateway {
     if (!this.client || !this.gatewayCtx) return;
     const sessionKey = `openclaw-pine:${sessionId}`;
     const ctx = this.gatewayCtx;
+    const generation = this.generation;
+    const isCurrent = () => !this.aborted && this.generation === generation;
 
-    while (!this.aborted && this.activeSessions.has(sessionId)) {
+    while (isCurrent() && this.activeSessions.has(sessionId)) {
       try {
-        for await (const event of this.client.listen(sessionId)) {
-          if (this.aborted) return;
+        const client = this.client;
+        if (!client) return;
+        for await (const event of client.listen(sessionId)) {
+          if (!isCurrent()) return;
 
           // Log every raw event from Pine SDK for debugging
           const rawData = event.data as Record<string, unknown> | undefined;
@@ -213,12 +264,12 @@ export class PineGateway {
           }
         }
       } catch (err) {
-        if (!this.aborted) {
+        if (isCurrent()) {
           ctx.log?.info?.(`[openclaw-pine] listen loop error for ${sessionId}, restarting in 1s: ${(err as Error).message}`);
         }
       }
 
-      if (!this.aborted && this.activeSessions.has(sessionId)) {
+      if (isCurrent() && this.activeSessions.has(sessionId)) {
         ctx.log?.info?.(`[openclaw-pine] listen iterator ended for ${sessionId}, re-entering in 1s`);
         await new Promise((r) => setTimeout(r, 1000));
       }
@@ -256,6 +307,7 @@ export class PineGateway {
   }
 
   stop(): void {
+    this.generation++;
     for (const sid of this.activeSessions) {
       try { this.client?.leaveSession(sid); } catch { /* best effort */ }
     }
